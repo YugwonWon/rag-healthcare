@@ -33,6 +33,7 @@
     const fragSrc = [
       'precision highp float;',
       'uniform vec2 u_res; uniform float u_time; uniform float u_level;',
+      'uniform float u_flow; uniform float u_amp;',
       'uniform vec3 u_colA; uniform vec3 u_colB;',
       // Ashima 3D simplex noise
       'vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x,289.0);}',
@@ -71,22 +72,28 @@
       '  float edge = smoothstep(radius+0.04, radius-0.06, r);',
       '  float z = sqrt(max(0.0, radius*radius - r*r));',
       '  vec3 nrm = normalize(vec3(uv, z));',
-      // 표면을 따라 천천히 흐르는 너울 — 낮은 주파수 fbm 두 겹을 서로 다른
-      // 방향으로 느리게 흘려 ChatGPT 오브처럼 큰 파도 같은 일렁임을 만든다.
-      // 흐름 자체는 소리와 무관하게 항상 같은 속도로 돈다(크기만 소리에 반응).
-      '  vec3 sp = nrm * 1.0;',
-      '  float f1 = fbm(sp*0.9 + vec3(0.0, 0.0, t*0.6));',
-      '  float f2 = fbm(sp*1.5 + vec3(t*0.3, -t*0.22, t*0.12));',
-      '  float surf = 0.5 + 0.5*sin(f1*2.1 + f2*1.5 + t*0.8);',
-      '  vec3 lightDir = normalize(vec3(-0.25, 0.45, 0.85));',
-      '  float diff = clamp(dot(nrm, lightDir), 0.0, 1.0);',
+      // ChatGPT 오브 방식 — 노이즈를 픽셀 색이 아니라 '경계선의 높낮이'로 쓴다.
+      // 아래쪽=하늘색, 위쪽=흰색이 가로 경계선을 사이에 두고 서로 밀고 올라오며
+      // 점유를 주고받는다. 경계선은 x좌표에 대한 저주파 fbm 곡선이라 구조적으로
+      // 점박이가 생길 수 없고 항상 부드러운 파도 곡선이 된다.
+      // u_amp(세기)·u_flow(속도)는 상태별: 듣는중=잔잔, 말하는중=휘몰아침.
+      '  float ft = u_flow;',
       '  float fres = pow(1.0 - clamp(z/max(radius,0.001),0.0,1.0), 2.0);',
-      '  vec3 col = mix(u_colA, u_colB, surf);',          // 흐르는 색
-      // 내부 너울을 또렷이 — 밝기를 surf로 분명하게 출렁이게 한다(일렁임 가시화).
-      '  col *= 0.70 + 0.52*surf;',                       // 밝기 너울(보이는 일렁임)
-      '  col *= 0.92 + 0.12*diff;',                       // 아주 약한 음영(볼록함 완화)
-      '  col += fres*0.28*u_colB;',                       // 부드러운 림 글로우
-      '  col += (1.0 - clamp(r/radius,0.0,1.0))*0.05*u_colA;', // 중심 은은한 발광
+      // 경계선 1(주 파도): x를 따라 크게 굽이치고 시간에 따라 흐른다.
+      '  float w1 = fbm(vec3(uv.x*1.1 + ft*0.45, ft*0.55, 1.7));',
+      '  float w2 = fbm(vec3(uv.x*2.1 - ft*0.32, ft*0.75, 4.2));',
+      '  float b1 = -0.04 + (0.30*w1 + 0.14*w2)*u_amp;',
+      '  float m1 = smoothstep(b1 + 0.30, b1 - 0.30, uv.y);',  // 경계 아래로 갈수록 1
+      // 경계선 2(깊은 파도): 더 아래에서 진한 색이 한 겹 더 — 깊이감.
+      '  float w3 = fbm(vec3(uv.x*1.6 + ft*0.6, ft*0.4, 8.9));',
+      '  float b2 = -0.30 + 0.24*w3*u_amp;',
+      '  float m2 = smoothstep(b2 + 0.22, b2 - 0.22, uv.y);',
+      // 색 구성: 흰 바탕(colA) → 하늘 파도(colB) → 깊은 파도(colB 진하게).
+      '  vec3 deep = u_colB * 0.72;',
+      '  vec3 col = mix(u_colA, u_colB, m1*0.9);',
+      '  col = mix(col, deep, m2*0.55);',
+      '  col += fres*0.16*u_colB;',                        // 은은한 림 글로우
+      '  col = min(col + 0.03, vec3(1.0));',               // 전체 살짝 화사하게
       '  gl_FragColor = vec4(col, edge);',
       '}'
     ].join('\n');
@@ -128,6 +135,8 @@
       res: gl.getUniformLocation(prog, 'u_res'),
       time: gl.getUniformLocation(prog, 'u_time'),
       level: gl.getUniformLocation(prog, 'u_level'),
+      flow: gl.getUniformLocation(prog, 'u_flow'),
+      amp: gl.getUniformLocation(prog, 'u_amp'),
       colA: gl.getUniformLocation(prog, 'u_colA'),
       colB: gl.getUniformLocation(prog, 'u_colB'),
     };
@@ -136,13 +145,24 @@
     orbBtn.classList.add('gl');
     orbBtn.appendChild(canvas);
 
-    // 상태별 색 — 대기(보라/인디고), 듣는중(빨강), 말하는중(초록).
+    // ChatGPT 음성모드 벤치마크 — 상태 구분은 색이 아니라 '움직임'으로 한다.
+    // 전 상태 공통으로 흰색 바탕 + 하늘/인디고 파도(전체 UI의 남보라 톤과 맞춤).
+    // colA=바탕(거의 흰색), colB=파도색.
     const COLORS = {
-      idle:   [[0.62, 0.65, 0.98], [0.78, 0.62, 0.97]],
-      listen: [[0.99, 0.55, 0.52], [0.92, 0.38, 0.36]],
-      speak:  [[0.50, 0.88, 0.62], [0.32, 0.75, 0.52]],
+      idle:   [[0.97, 0.98, 1.00], [0.55, 0.66, 0.97]],
+      listen: [[0.97, 0.98, 1.00], [0.55, 0.66, 0.97]],
+      speak:  [[0.96, 0.98, 1.00], [0.42, 0.58, 0.96]],
+    };
+    // 상태별 파도 속도/세기 — 듣는중은 잔잔(테두리 크기만 반응),
+    // 말하는중은 내부 파도가 역동적으로 휘몰아친다.
+    const FLOW = {
+      idle:   { speed: 0.55, amp: 0.7 },
+      listen: { speed: 0.35, amp: 0.5 },
+      speak:  { speed: 2.2,  amp: 1.5 },
     };
     let curA = COLORS.idle[0].slice(), curB = COLORS.idle[1].slice();
+    let flowPhase = 0, curSpeed = FLOW.idle.speed, curAmp = FLOW.idle.amp;
+    let lastT = performance.now();
 
     function sizeCanvas() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -161,20 +181,32 @@
       if (orbBtn.offsetParent === null) return;
       sizeCanvas();
 
-      let target;
-      if (orbBtn.classList.contains('speaking')) target = COLORS.speak;
-      else if (orbBtn.classList.contains('active')) target = COLORS.listen;
-      else target = COLORS.idle;
-      // 색 부드럽게 전환
+      let stateKey = 'idle';
+      if (orbBtn.classList.contains('speaking')) stateKey = 'speak';
+      else if (orbBtn.classList.contains('active')) stateKey = 'listen';
+      const target = COLORS[stateKey];
+      const flow = FLOW[stateKey];
+      // 색·파도 속도·세기 부드럽게 전환
       for (let i = 0; i < 3; i++) {
         curA[i] += (target[0][i] - curA[i]) * 0.08;
         curB[i] += (target[1][i] - curB[i]) * 0.08;
       }
+      curSpeed += (flow.speed - curSpeed) * 0.06;
+      curAmp += (flow.amp - curAmp) * 0.06;
+
+      // 파도 위상은 속도를 적분해 누적 — 상태가 바뀌어도 뚝 끊기지 않고
+      // 같은 파도가 빨라지거나 느려지는 것처럼 이어진다.
+      const nowT = performance.now();
+      const dt = Math.min(0.1, (nowT - lastT) / 1000);
+      lastT = nowT;
+      flowPhase += dt * curSpeed;
 
       const level = parseFloat(window.__orbLevel) || 0;
       gl.uniform2f(U.res, canvas.width, canvas.height);
-      gl.uniform1f(U.time, (performance.now() - start) / 1000);
+      gl.uniform1f(U.time, (nowT - start) / 1000);
       gl.uniform1f(U.level, level);
+      gl.uniform1f(U.flow, flowPhase);
+      gl.uniform1f(U.amp, curAmp);
       gl.uniform3fv(U.colA, curA);
       gl.uniform3fv(U.colB, curB);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

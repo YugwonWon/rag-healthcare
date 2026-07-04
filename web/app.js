@@ -43,6 +43,7 @@ const adminTableWrap = document.getElementById('admin-table-wrap');
 let adminPassword = ''; // 로그인 성공 시 보관해 매 요청마다 재전송(세션/쿠키 없음)
 
 let ws = null;
+let wsRetryDelay = 1000; // WS 자동 재연결 백오프(ms)
 let nickname = '';
 let vad = null;
 let vadLoaded = false;
@@ -202,34 +203,46 @@ function stopOrbLoopIfIdle() {
   micBtn.style.setProperty('--level', 0);
 }
 
-function setStatus(msg) {
+function setStatus(msg, kind) {
+  // 음성 모드에서는 오브 아래 라벨에, 평소에는 상단 상태바에 표시.
+  // (둘 다 갱신하되 CSS/토글로 한쪽만 보이게 — 중복 표시 방지)
+  // kind: listening|speaking|playing|processing|error|ok|idle
+  // 이모지 대신 CSS 펄스 닷(::before)이 상태를 표현한다.
   statusEl.textContent = msg;
-  // mic-label은 더 이상 갱신하지 않음 — 패널이 인라인으로 바뀌면서 상단 상태바와
-  // 동시에 보여 같은 문구가 두 번 뜨는 문제가 있었다(2026-06). CSS로 숨김.
+  micLabel.textContent = msg;
+  statusEl.dataset.kind = kind || 'idle';
+  micLabel.dataset.kind = kind || 'idle';
 }
 
 function showTyping() {
   typingIndicator.style.display = 'flex';
   chatEl.appendChild(typingIndicator); // 항상 맨 아래로 이동
-  chatEl.scrollTop = chatEl.scrollHeight;
 }
 
 function hideTyping() {
   typingIndicator.style.display = 'none';
 }
 
+// ChatGPT식 스크롤 앵커링 — 사용자가 보낸 말풍선을 화면 맨 위로 올려
+// 현재 턴(내 질문 + AI 답변)이 항상 위에서부터 채워지게 한다. 이전 대화는
+// 위로 스크롤하면 보인다. AI 청크가 이어 붙을 때는 자동 스크롤하지 않는다.
+function anchorToBubble(div) {
+  requestAnimationFrame(() => {
+    chatEl.scrollTo({ top: Math.max(0, div.offsetTop - 8), behavior: 'smooth' });
+  });
+}
+
 function appendBubble(role, text) {
   hideTyping();
   if (role === 'ai' && currentAiBubble) {
     currentAiBubble.textContent += ' ' + text;
-    chatEl.scrollTop = chatEl.scrollHeight;
     return;
   }
   const div = document.createElement('div');
   div.className = 'bubble ' + role + ' fade-in';
   div.textContent = text;
   chatEl.insertBefore(div, typingIndicator);
-  chatEl.scrollTop = chatEl.scrollHeight;
+  if (role === 'user') anchorToBubble(div);
   currentAiBubble = role === 'ai' ? div : null;
 }
 
@@ -264,9 +277,21 @@ function connectWS() {
   ws = new WebSocket(`${proto}://${location.host}/ws/voice-chat?nickname=${encodeURIComponent(nickname)}`);
   ws.binaryType = 'arraybuffer';
 
-  ws.onopen = () => setStatus('🔌 연결됨 — 마이크 버튼을 눌러 시작하세요');
-  ws.onclose = () => setStatus('🔌 연결 끊김 — 새로고침 해주세요');
-  ws.onerror = () => setStatus('❌ 연결 오류');
+  ws.onopen = () => {
+    wsRetryDelay = 1000; // 재연결 성공 → 백오프 리셋
+    setStatus('연결됨 — 마이크 버튼을 눌러 시작하세요', 'ok');
+  };
+  // 서버 재시작(핫리로드·워치독 복구 등)으로 끊겨도 새로고침 없이 자동 재연결.
+  // 지수 백오프(1s→2s→…→최대 15s)로 재시도한다.
+  ws.onclose = () => {
+    setStatus('연결이 끊겨 다시 연결하는 중…', 'processing');
+    setTimeout(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) return; // 이미 복구됨
+      connectWS();
+    }, wsRetryDelay);
+    wsRetryDelay = Math.min(wsRetryDelay * 2, 15000);
+  };
+  ws.onerror = () => {}; // onclose가 이어서 재연결 처리(중복 상태표시 방지)
 
   ws.onmessage = (event) => {
     if (event.data instanceof ArrayBuffer) {
@@ -293,7 +318,7 @@ function connectWS() {
       }
     } else if (msg.type === 'error') {
       hideTyping();
-      setStatus('❌ ' + msg.detail);
+      setStatus(msg.detail, 'error');
       console.error('[ws] error', msg.detail);
     }
   };
@@ -318,7 +343,7 @@ function playNextInQueue() {
   const url = URL.createObjectURL(blob);
   const audio = getTtsAudio();
   if (vad) { try { vad.pause(); } catch (_) {} }
-  setStatus('🔊 답변 재생 중…');
+  setStatus('답변 재생 중…', 'playing');
   micBtn.classList.add('speaking');
   startOrbLoop();
 
@@ -339,14 +364,14 @@ function playNextInQueue() {
     const codes = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
     const code = audio.error && audio.error.code;
     const detail = code ? (codes[code] || code) : '알수없음';
-    setStatus('🔇 음성 재생 오류(' + detail + ')');
+    setStatus('음성 재생 오류(' + detail + ')', 'error');
     cleanup('error:' + detail);
   };
   audio.src = url;
   const p = audio.play();
   if (p && p.catch) {
     p.catch((err) => {
-      setStatus('🔇 음성 재생 차단(' + (err && err.name) + ')');
+      setStatus('음성 재생 차단(' + (err && err.name) + ')', 'error');
       cleanup('play-rejected');
     });
   }
@@ -360,7 +385,7 @@ function resumeAfterPlayback() {
     endRequested = false;
     active = false;
     if (vad) { try { vad.pause(); } catch (_) {} }
-    setStatus('✅ 대화가 종료되었습니다.');
+    setStatus('대화가 종료되었습니다.', 'ok');
     micBtn.classList.remove('active');
     stopOrbLoopIfIdle();
     ignoreVAD = false;
@@ -368,16 +393,16 @@ function resumeAfterPlayback() {
     return;
   }
   if (!active) {
-    setStatus('⏸️ 중지됨 (버튼을 다시 누르면 시작)');
+    setStatus('중지됨 (버튼을 다시 누르면 시작)', 'idle');
     stopOrbLoopIfIdle();
     ignoreVAD = false;
     return;
   }
-  setStatus('🎧 듣는 중… (마이크 안정화)');
+  setStatus('듣는 중… (마이크 안정화)', 'listening');
   setTimeout(() => {
     if (active && vad) {
       try { vad.start(); } catch (e) {}
-      setStatus('🎧 듣는 중…');
+      setStatus('듣는 중…', 'listening');
     }
     ignoreVAD = false;
   }, 1500);
@@ -408,14 +433,14 @@ async function initVAD() {
         micFrameAt = performance.now();
       },
       onSpeechStart: () => {
-        setStatus('🗣️ 말하는 중…');
+        setStatus('말하는 중…', 'speaking');
         if (longSpeechTimer) clearTimeout(longSpeechTimer);
         longSpeechTimer = setTimeout(() => {
-          setStatus('🗣️ 말하는 중… (문장을 마치고 잠깐 쉬시면 더 잘 알아들어요)');
+          setStatus('말하는 중… (문장을 마치고 잠깐 쉬시면 더 잘 알아들어요)', 'speaking');
         }, 25000);
       },
       onVADMisfire: () => {
-        setStatus('🎧 듣는 중… (조금 더 또렷이 말씀해 주세요)');
+        setStatus('듣는 중… (조금 더 또렷이 말씀해 주세요)', 'listening');
         if (longSpeechTimer) { clearTimeout(longSpeechTimer); longSpeechTimer = null; }
       },
       onSpeechEnd: (audio) => {
@@ -426,12 +451,12 @@ async function initVAD() {
         lastSpeechEndAt = now;
         ignoreVAD = true;
         if (vad) { try { vad.pause(); } catch (e) {} }
-        setStatus('⏳ 처리 중…');
+        setStatus('처리 중…', 'processing');
         const wavBuf = encodeWAV(audio, 16000);
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(wavBuf);
         } else {
-          setStatus('❌ 서버에 연결되어 있지 않아요');
+          setStatus('서버에 연결되어 있지 않아요', 'error');
           ignoreVAD = false;
         }
       },
@@ -445,10 +470,12 @@ async function initVAD() {
 function openVoiceOverlay() {
   textInputRow.style.display = 'none';
   voicePanel.classList.add('open');
+  statusEl.style.visibility = 'hidden'; // 상태는 오브 아래 라벨로만(중복 방지)
 }
 function closeVoiceOverlay() {
   voicePanel.classList.remove('open');
   textInputRow.style.display = 'flex';
+  statusEl.style.visibility = '';
 }
 
 // 음성 모드 시작 효과음 — 짧은 상승 톤(오디오 파일 없이 오실레이터로 생성).
@@ -478,7 +505,7 @@ function haptic(pattern) {
 async function enterVoiceMode() {
   unlockAudio(); // ★ 제스처 동기 구간에서 iOS 오디오 잠금 해제(반드시 await 이전)
   openVoiceOverlay();
-  setStatus('🎤 마이크 준비 중…');
+  setStatus('마이크 준비 중…', 'processing');
   try {
     await ensureAudioContext(); // 사용자 클릭(제스처) 시점에 생성/resume
     playStartChime();
@@ -486,12 +513,12 @@ async function enterVoiceMode() {
     await initVAD();
     await vad.start(); // 진폭은 initVAD의 onFrameProcessed에서 직접 뽑는다(Web Audio 불필요)
     active = true;
-    setStatus('🎧 듣는 중… (말씀하시면 자동 인식)');
+    setStatus('듣는 중… (말씀하시면 자동 인식)', 'listening');
     micBtn.classList.add('active');
     startOrbLoop();
   } catch (e) {
     console.error('mic/VAD init error', e);
-    setStatus('❌ 마이크/VAD 초기화 실패 — 브라우저 콘솔을 확인하세요');
+    setStatus('마이크/VAD 초기화 실패 — 브라우저 콘솔을 확인하세요', 'error');
   }
 }
 
@@ -500,7 +527,7 @@ function exitVoiceMode() {
   active = false;
   micBtn.classList.remove('active');
   stopOrbLoopIfIdle();
-  setStatus('대기 중');
+  setStatus('대기 중', 'idle');
   closeVoiceOverlay();
 }
 
