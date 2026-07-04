@@ -104,6 +104,12 @@ class OllamaClient:
                 # 써서 "어르신: <가상 발화>" 형태로 새는 사례가 실제 대화에서 확인됨.
                 "사용자:", "AI:", "이용자:", "건강상담사:", "어르신:",
                 "\nuser", "\nassistant", "\nsystem",
+                # 사전학습 문서 구분 토큰 + 프롬프트 템플릿 라벨 역류 차단(2026-07).
+                # 모델이 시스템 프롬프트의 형식("어르신 정보:", "좋은 예:")을 그대로
+                # 흉내내다 <file_sep> 뒤로 가짜 프로필 문서를 연쇄 생성한 사례 관찰
+                # (실제 DB 데이터 아님 — 순차 증가 전화번호의 전형적 할루시네이션).
+                "<file_sep>", "<file_sep", "<|file_sep|>",
+                "어르신 정보:", "좋은 예:", "나쁜 예:", "이전 대화:", "규칙:",
             ],
         }
 
@@ -235,6 +241,24 @@ class OllamaClient:
         # 문장이 TTS로 제대로 안 읽히는 2차 문제도 같이 생김.
         content = re.sub(r"<NAME>\s*\(([^)]*)\)", r"\1", content, flags=re.IGNORECASE)
         content = re.sub(r"<NAME>\s*", "", content, flags=re.IGNORECASE)  # 단독 <NAME> 제거(뒤 공백도 같이)
+
+        # 2e-2) 사전학습 구분 토큰·프롬프트 템플릿 라벨 역류 — 마커가 나오면
+        # 그 지점부터 끝까지 전부 버린다(뒤는 가짜 프로필 등 쓰레기 연쇄 생성).
+        # stop 시퀀스가 1차 차단하지만 스트리밍 청크 경계 등으로 새는 경우 대비.
+        content = re.split(
+            r"<\|?file[\s_]*sep\|?>?|어르신 정보\s*[:：]|좋은 예\s*[:：]|나쁜 예\s*[:：]",
+            content, maxsplit=1,
+        )[0]
+
+        # 2f) HTML 태그 누출 제거 — 학습데이터(웹 문서) 잔재로 "... 말씀 </a>"처럼
+        # 태그가 그대로 출력되는 케이스 관찰됨(2026-06). 응답은 항상 평문이어야
+        # 하므로 알려진 HTML 태그(여닫이·속성 포함)를 전부 벗긴다. "<3" 같은
+        # 일반 텍스트를 건드리지 않도록 태그명 화이트리스트 방식.
+        content = re.sub(
+            r"</?(?:a|b|i|u|p|br|hr|div|span|ul|ol|li|em|strong|table|tr|td|th"
+            r"|h[1-6]|img|sub|sup|small|code|pre|blockquote)(?:\s[^<>]*)?/?>",
+            "", content, flags=re.IGNORECASE,
+        )
 
         # 3) 앞뒤 불필요한 문자 정리 (`:`, `[-1]` 등)
         content = content.strip()

@@ -24,6 +24,22 @@ def get_kst_date_str() -> str:
     return get_kst_now().strftime("%Y-%m-%d")
 
 
+def get_kst_season() -> str:
+    """현재 한국의 계절 반환 (봄/여름/가을/겨울).
+
+    소형(2.1B) 모델은 '7월'만 보고 여름임을 추론하지 못해 파인튜닝 데이터의
+    계절 인사("날씨가 추워졌네요")를 그대로 재생하는 문제가 있다 — 프롬프트에
+    계절을 명시적으로 넣어주기 위한 헬퍼."""
+    month = get_kst_now().month
+    if month in (3, 4, 5):
+        return "봄"
+    if month in (6, 7, 8):
+        return "여름"
+    if month in (9, 10, 11):
+        return "가을"
+    return "겨울"
+
+
 def get_kst_datetime_str() -> str:
     """현재 한국 날짜시간 문자열 반환 (LLM이 이해하기 쉬운 형식)"""
     now = get_kst_now()

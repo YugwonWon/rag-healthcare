@@ -10,7 +10,7 @@ from app.config import settings, prompts
 from app.model import get_llm
 from app.langchain_store import get_langchain_store
 from app.preprocessing import HealthSignalDetector
-from app.utils import get_kst_now, get_kst_datetime_str
+from app.utils import get_kst_now, get_kst_datetime_str, get_kst_season
 from app.logger import get_logger
 
 logger = get_logger(__name__)
@@ -53,8 +53,9 @@ async def preprocess_node(state: ConversationState) -> dict:
 
     logger.info(f"📥 preprocess | nickname={nickname} | msg={message[:40]}...")
 
-    # 현재 시간
-    current_time = get_kst_datetime_str()
+    # 현재 시간 — 계절을 명시해 소형 모델이 "7월=여름"을 추론 못 해서
+    # 겨울 인사("날씨가 추워졌네요")를 내뱉는 문제를 막는다.
+    current_time = f"{get_kst_datetime_str()} (지금은 {get_kst_season()}입니다)"
 
     # 형태소 분석 + N-gram 건강 분석 (건강 키워드가 없으면 스킵하여 속도 개선)
     if _has_health_signal(message):
