@@ -137,6 +137,11 @@ class OllamaClient:
             "model": self.model,
             "messages": messages,
             "stream": False,
+            # Gemma4처럼 추론(thinking) 토큰을 분리 지원하는 모델은 num_predict를
+            # thinking 단계에서 다 써버려 content가 빈 문자열로 오는 경우가 있다
+            # (done_reason: "length", thinking만 512토큰 채움). thinking을 꺼서
+            # 생성 실패를 막는다 — thinking 미지원 모델은 이 필드를 무시한다.
+            "think": False,
             "options": self._build_chat_options(temperature, max_tokens),
         }
 
@@ -179,6 +184,7 @@ class OllamaClient:
             "model": self.model,
             "messages": messages,
             "stream": True,
+            "think": False,
             "options": self._build_chat_options(temperature, max_tokens),
         }
         try:

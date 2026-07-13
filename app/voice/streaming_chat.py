@@ -13,6 +13,7 @@ import asyncio
 import re
 from typing import AsyncIterator, Optional
 
+from app.config import settings
 from app.graph import ConversationState, Intent
 from app.graph.nodes import (
     build_system_prompt,
@@ -63,8 +64,16 @@ async def _sentence_stream(token_iter: AsyncIterator[str]) -> AsyncIterator[str]
         yield tail
 
 
-async def stream_voice_turn(nickname: str, message: str) -> AsyncIterator[dict]:
-    """한 턴을 처리하며 문장이 완성되는 즉시 텍스트+음성 청크를 yield한다.
+async def stream_voice_turn(
+    nickname: str, message: str, is_voice: bool = True
+) -> AsyncIterator[dict]:
+    """한 턴을 처리하며 문장이 완성되는 즉시 텍스트(+음성 턴이면 음성) 청크를 yield한다.
+
+    is_voice: True면 마이크(STT) 턴 — 짧게 답하고 문장마다 TTS 합성.
+              False면 키보드로 직접 입력한 텍스트 턴 — 음성 제약 없이 충분히
+              자세하게 답하고, 화면에만 표시되므로 TTS는 만들지 않는다
+              (긴 문단을 매번 읽어주면 오히려 방해가 됨. 기본값 True라 기존
+              음성 호출부는 아무 것도 안 바꿔도 그대로 동작한다).
 
     yield되는 dict 형태:
         {"type": "text_chunk", "text": str, "audio": Optional[bytes]}
@@ -73,18 +82,23 @@ async def stream_voice_turn(nickname: str, message: str) -> AsyncIterator[dict]:
     from app.voice import tts as voice_tts  # 지연 임포트 (순환 임포트 방지)
     from app.model.local_model import OllamaClient
 
-    state: ConversationState = {"nickname": nickname, "message": message}
+    state: ConversationState = {"nickname": nickname, "message": message, "is_voice": is_voice}
     state.update(await preprocess_node(state))
     state.update(classify_intent_node(state))
 
     intent = state.get("intent", Intent.GENERAL_CHAT)
+
+    async def _maybe_synthesize(text: str) -> Optional[bytes]:
+        if not is_voice:
+            return None
+        return await _synthesize_safe(voice_tts, text)
 
     if intent in _FALLBACK_INTENTS:
         from app.retriever.query_handler import get_query_handler
         result = await get_query_handler().process_query(nickname, message)
         response = result.get("response", "")
         if response:
-            audio = await _synthesize_safe(voice_tts, response)
+            audio = await _maybe_synthesize(response)
             yield {"type": "text_chunk", "text": response, "audio": audio}
         yield {"type": "done", "conversation_ended": result.get("conversation_ended", False)}
         return
@@ -101,23 +115,25 @@ async def stream_voice_turn(nickname: str, message: str) -> AsyncIterator[dict]:
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": message},
     ]
+    # 텍스트 턴은 음성용 1~3문장 제약이 없어 답이 길어질 수 있으므로 토큰 상한을 넉넉히.
+    max_tokens = None if is_voice else settings.LLM_MAX_TOKENS_TEXT
 
     full_response_parts: list[str] = []
     if hasattr(llm, "chat_stream"):
-        token_iter = llm.chat_stream(messages)
+        token_iter = llm.chat_stream(messages, max_tokens=max_tokens)
         async for sentence in _sentence_stream(token_iter):
             sentence = OllamaClient._postprocess_exaone(sentence)
             if not sentence:
                 continue
             full_response_parts.append(sentence)
-            audio = await _synthesize_safe(voice_tts, sentence)
+            audio = await _maybe_synthesize(sentence)
             yield {"type": "text_chunk", "text": sentence, "audio": audio}
     else:
         # OpenAIModel 등 스트리밍 미지원 백엔드 폴백 — 한 번에 받아 단일 청크로.
-        response = await llm.chat(messages)
+        response = await llm.chat(messages, max_tokens=max_tokens)
         if response:
             full_response_parts.append(response)
-            audio = await _synthesize_safe(voice_tts, response)
+            audio = await _maybe_synthesize(response)
             yield {"type": "text_chunk", "text": response, "audio": audio}
 
     full_response = " ".join(full_response_parts).strip()

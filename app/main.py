@@ -544,6 +544,11 @@ async def voice_chat(
     # 전사 텍스트를 기존 대화 파이프라인에 그대로 투입 (응급 감지 등 그래프 로직 포함)
     result = await handler.process_query(nickname=nickname, query=transcript, include_history=True)
     response = result.get("response", "") if isinstance(result, dict) else result
+    # 음성 채팅은 화면에 보이는 텍스트와 실제로 들리는 음성이 반드시 같아야 한다.
+    # 프론트가 이 response를 그대로 화면에 표시하고 그대로 /tts에도 넘기므로,
+    # 여기서 미리 잘라두면 화면·음성 모두 같은(잘린) 텍스트를 쓰게 돼 어긋나지 않는다
+    # (이전엔 화면=전체, /tts 내부에서만 240자로 잘려 음성=일부만 나오는 불일치가 있었음).
+    response = _truncate_for_tts(response)
     intent = result.get("intent") if isinstance(result, dict) else None
     emergency_alert = result.get("emergency_alert") if isinstance(result, dict) else None
     conversation_ended = result.get("conversation_ended", False) if isinstance(result, dict) else False
@@ -598,6 +603,9 @@ async def ws_voice_chat(websocket: WebSocket, nickname: str):
                 break
 
             message_text: Optional[str] = None
+            # bytes(마이크 녹음) 프레임=음성 턴, text(키보드 입력) 프레임=텍스트 턴.
+            # 음성은 짧게 답하고 문장마다 TTS, 텍스트는 길게 답하고 TTS 생략(streaming_chat 참고).
+            is_voice = msg.get("bytes") is not None
             if msg.get("bytes") is not None:
                 path = _write_bytes_to_tempfile(msg["bytes"])
                 try:
@@ -636,7 +644,7 @@ async def ws_voice_chat(websocket: WebSocket, nickname: str):
                 continue
 
             try:
-                async for chunk in stream_voice_turn(nickname, message_text):
+                async for chunk in stream_voice_turn(nickname, message_text, is_voice=is_voice):
                     if chunk["type"] == "text_chunk":
                         audio = chunk.get("audio")
                         await websocket.send_json({

@@ -102,9 +102,10 @@ class LangChainDataStore:
             _os.close(_devnull)
         
         # 2. 벡터 스토어 (pgvector)
+        # 컬렉션 이름은 설정값(임베딩 모델 교체 시 컬렉션 분리를 위해 config로 뺌).
         self.vectorstore = PGVector(
             connection=self.connection_string,
-            collection_name="healthcare_rag",
+            collection_name=settings.PGVECTOR_COLLECTION_NAME,
             embeddings=self.embeddings,
         )
         

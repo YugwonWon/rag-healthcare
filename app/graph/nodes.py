@@ -163,14 +163,15 @@ def retrieve_node(state: ConversationState) -> dict:
         }
 
     # 벡터 검색
-    retrieved_docs = []
+    # 대화예제(conversations)보다 전문 문서(healthcare_docs)를 우선 참고한다.
+    # 상위 k개만 뽑아 거르면 대화예제가 상위를 차지할 때 전문 문서가 몇 개 안 남으므로,
+    # 넉넉히(k*4) 검색한 뒤 healthcare_docs만 골라 상위 RAG_TOP_K개를 채운다.
     store = get_langchain_store()
-    doc_results = store.search_documents(query, k=settings.RAG_TOP_K)
-    # 대화 예제(conversations)는 제외하고 healthcare_docs만 참고 정보로 사용
+    doc_results = store.search_documents(query, k=settings.RAG_TOP_K * 4)
     retrieved_docs = [
         d.get("content", "")[:300] for d in doc_results
-        if d.get("metadata", {}).get("category") != "conversations"
-    ]
+        if d.get("metadata", {}).get("category") == "healthcare_docs"
+    ][:settings.RAG_TOP_K]
 
     # GraphRAG 지식그래프 검색 (Neo4j)
     graph_context = ""
@@ -338,10 +339,24 @@ def build_system_prompt(state: ConversationState) -> tuple[str, bool]:
         system_prompt += prompts.EMOTIONAL_EXPLORE_ADDENDUM
         logger.info("🫂 정서 위험 신호 감지 → EMOTIONAL_EXPLORE addendum 적용")
 
-    # ── L4: 응답 다양성 주입 (호출마다 예시·변주 지침 회전, 응급 제외) ──
-    if intent != Intent.EMERGENCY:
+    is_voice = state.get("is_voice", True)
+
+    # ── L4: 응답 다양성 주입 (음성 턴만) ──
+    # 다양성 지침에는 "이번 답변은 1문장으로 짧게" 같은 게 섞여 있어, 텍스트 상세
+    # 답변과 정면 충돌한다. 텍스트 턴에서는 주입하지 않는다.
+    if intent != Intent.EMERGENCY and is_voice:
         intent_value = intent.value if isinstance(intent, Intent) else str(intent)
         system_prompt += prompts.build_style_addendum(intent_value)
+
+    # ── 텍스트 직접입력 턴: 음성용 문장수 제약을 풀고 상세히 설명하게 함 ──
+    # 정보성 인텐트에만 적용한다. 잡담(GENERAL_CHAT)은 텍스트여도 길게 늘어지면
+    # 부자연스러우므로 제외하고, 응급(EMERGENCY)도 짧고 명확해야 하므로 제외.
+    # is_voice 기본값 True — 기존 음성 경로(다수 호출부)는 아무 변화 없음.
+    _TEXT_DETAIL_INTENTS = (
+        Intent.HEALTH_CONSULT, Intent.MEDICATION, Intent.LIFESTYLE, Intent.FOLLOWUP,
+    )
+    if not is_voice and intent in _TEXT_DETAIL_INTENTS:
+        system_prompt += prompts.TEXT_MODE_ADDENDUM
 
     return system_prompt, medical_referral_given
 

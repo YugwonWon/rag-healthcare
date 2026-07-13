@@ -29,6 +29,7 @@ class ConversationState(TypedDict, total=False):
     # ── 입력 ──
     nickname: str                          # 사용자 닉네임
     message: str                           # 원본 사용자 메시지
+    is_voice: bool                         # True=음성(STT) 턴, False=텍스트 직접입력 턴 — 응답 길이 제어에 사용
 
     # ── 의도 분류 ──
     intent: Intent                         # 분류된 의도
