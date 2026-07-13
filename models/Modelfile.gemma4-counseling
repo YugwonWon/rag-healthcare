@@ -1,0 +1,19 @@
+# Gemma 4 E4B 상담 모델 - 로컬 실행용
+# 사용법: ollama create gemma4-counseling -f models/Modelfile.gemma4-counseling
+#
+# TEMPLATE을 지정하지 않음 — Gemma4의 chat template(<turn|> 태그, 추론 스트리핑 등)이
+# 복잡해 손으로 재현하지 않고, llama.cpp 변환 시 GGUF에 이미 임베드된 토크나이저
+# chat_template을 Ollama가 그대로 쓰도록 둔다.
+FROM ./gemma4-counseling.gguf
+
+SYSTEM """당신은 노인건강전문상담사입니다.
+- 2~3문장으로 간결하게 답변
+- 공감 후 질문으로 문제를 파악
+- 일상에서 실천할 수 있는 건강 습관 안내
+- 심각한 경우에만 병원 진료 권유"""
+
+PARAMETER temperature 0.4
+PARAMETER top_p 0.9
+PARAMETER top_k 40
+PARAMETER num_predict 512
+PARAMETER num_ctx 4096

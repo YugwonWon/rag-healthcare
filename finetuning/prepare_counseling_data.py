@@ -27,7 +27,7 @@ def parse_conversation_file(file_path: str) -> list[dict]:
     - "Agent: 메시지"
     """
     conversations = []
-    current_conv = {"system": None, "turns": []}
+    current_conv = {"system": SYSTEM_PROMPT, "turns": []}  # 기본값을 SYSTEM_PROMPT로 (2026-07 수정: None이면 절반 가까운 샘플이 system 없이 저장되던 버그)
     
     with open(file_path, "r", encoding="utf-8") as f:
         content = f.read()
@@ -56,7 +56,7 @@ def parse_conversation_file(file_path: str) -> list[dict]:
                 continue
             
             # User/고령자 턴
-            user_match = re.match(r'^(User|고령자|이용자)\s*[:\uff1a]\s*(.+)', line)
+            user_match = re.match(r'^(User|고령자|이용자|어르신)\s*[:\uff1a]\s*(.+)', line)
             if user_match:
                 content = user_match.group(2).strip().strip('"')
                 if content:
@@ -67,7 +67,7 @@ def parse_conversation_file(file_path: str) -> list[dict]:
                 continue
             
             # Assistant/상담사/Agent 턴
-            assistant_match = re.match(r'^(Assistant|Agent|상담사)\s*[:\uff1a]\s*(.+)', line)
+            assistant_match = re.match(r'^(Assistant|Agent|상담사|건강상담사|건강관리사|관리사)\s*[:\uff1a]\s*(.+)', line)
             if assistant_match:
                 content = assistant_match.group(2).strip().strip('"')
                 # [대괄호 안의 지시문] 제거 but 내용은 유지
@@ -249,7 +249,8 @@ def main():
         sample = train_data[0]
         for msg in sample["messages"][:5]:
             role = msg["role"]
-            content = msg["content"][:100] + "..." if len(msg["content"]) > 100 else msg["content"]
+            text = msg["content"] or ""
+            content = text[:100] + "..." if len(text) > 100 else text
             print(f"  [{role}] {content}")
 
 
