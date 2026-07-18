@@ -87,6 +87,50 @@ function unlockAudio() {
 // 사용자 발화(새 턴)가 들어오면 null로 리셋해 다음 AI 문장은 새 풍선부터 시작한다.
 let currentAiBubble = null;
 
+// 한 턴(질문→답변)이 진행 중인지 + 진행 중일 때 미리 보낸 질문들의 대기열.
+// 백엔드 WS는 턴을 순차 처리하지만, 답변 도중 보낸 질문의 말풍선을 프론트가 즉시
+// 그리면 Q1·Q2가 위에 쌓이고 A1·A2가 뒤에 몰려 순서가 어긋나 보인다. 그래서 전송은
+// 언제든 허용하되, 진행 중이면 대기열에 넣어두고 현재 답변이 끝난(done) 뒤에야
+// 그 질문의 말풍선을 그리며 서버로 내보낸다 → 항상 Q1→A1→Q2→A2 순서 유지.
+let turnInProgress = false;
+let pendingQueue = [];
+
+// 대기 중인 질문 수를 입력줄 위에 부드럽게 안내(전송이 됐다는 피드백).
+function updatePendingIndicator() {
+  let el = document.getElementById('pending-indicator');
+  if (pendingQueue.length === 0) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pending-indicator';
+    el.className = 'pending-indicator';
+    const row = document.getElementById('text-input-row');
+    if (row && row.parentNode) row.parentNode.insertBefore(el, row);
+  }
+  el.textContent = `대기 중인 질문 ${pendingQueue.length}개 · 답변이 끝나면 순서대로 보내드려요`;
+}
+
+// 한 텍스트 턴을 실제로 시작(말풍선 그리기 + 서버 전송 + 진행 플래그).
+function startTextTurn(text) {
+  appendBubble('user', text);
+  showTyping();
+  ws.send(JSON.stringify({ type: 'text', text }));
+  turnInProgress = true;
+}
+
+// 현재 턴이 끝났을 때 호출 — 대기열에 다음 질문이 있으면 이어서 시작한다.
+function advanceQueue() {
+  if (pendingQueue.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
+    const next = pendingQueue.shift();
+    updatePendingIndicator();
+    startTextTurn(next);
+  } else {
+    turnInProgress = false;
+  }
+}
+
 // ── 음성 오브 실시간 진폭 — ChatGPT/Gemini 음성모드 느낌의 원형 비주얼.
 // 핵심 설계 원칙(2026-06 모바일 Safari 디버깅 후 재설계):
 //  1) 소리 경로와 시각화 경로를 완전히 분리한다. 소리는 항상 <audio>로 직접 재생.
@@ -280,10 +324,16 @@ function connectWS() {
   ws.onopen = () => {
     wsRetryDelay = 1000; // 재연결 성공 → 백오프 리셋
     setStatus('연결됨 — 마이크 버튼을 눌러 시작하세요', 'ok');
+    // 재연결 시점에 대기 중인 질문이 있으면 이어서 보낸다(끊김 중 유실 방지).
+    if (!turnInProgress && pendingQueue.length > 0) advanceQueue();
   };
   // 서버 재시작(핫리로드·워치독 복구 등)으로 끊겨도 새로고침 없이 자동 재연결.
   // 지수 백오프(1s→2s→…→최대 15s)로 재시도한다.
   ws.onclose = () => {
+    // 답변 도중 끊기면 done을 못 받으니 진행 플래그를 풀어 다음 전송이 막히지 않게.
+    // 대기열(pendingQueue)은 보존해 재연결 후 이어서 보낸다(onopen 참고).
+    turnInProgress = false;
+    hideTyping();
     setStatus('연결이 끊겨 다시 연결하는 중…', 'processing');
     setTimeout(() => {
       if (ws && ws.readyState === WebSocket.OPEN) return; // 이미 복구됨
@@ -315,11 +365,17 @@ function connectWS() {
       hideTyping();
       if (msg.conversation_ended) {
         endRequested = true;
+        pendingQueue = []; // 대화가 끝났으면 대기 중인 질문은 폐기
+        updatePendingIndicator();
+        turnInProgress = false;
+      } else {
+        advanceQueue(); // 대기열에 다음 질문이 있으면 이어서, 없으면 종료
       }
     } else if (msg.type === 'error') {
       hideTyping();
       setStatus(msg.detail, 'error');
       console.error('[ws] error', msg.detail);
+      advanceQueue(); // 한 턴 실패가 대기열을 막지 않도록 다음 질문으로 진행
     }
   };
 }
@@ -455,6 +511,7 @@ async function initVAD() {
         const wavBuf = encodeWAV(audio, 16000);
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(wavBuf);
+          turnInProgress = true; // 음성 답변 중 보낸 텍스트는 대기열로 (막지 않음)
         } else {
           setStatus('서버에 연결되어 있지 않아요', 'error');
           ignoreVAD = false;
@@ -534,10 +591,14 @@ function exitVoiceMode() {
 function sendText() {
   const text = textInput.value.trim();
   if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
-  appendBubble('user', text);
-  showTyping();
-  ws.send(JSON.stringify({ type: 'text', text }));
   textInput.value = '';
+  // 진행 중이면 대기열에 넣어두고(전송은 성공), 아니면 즉시 시작.
+  if (turnInProgress) {
+    pendingQueue.push(text);
+    updatePendingIndicator();
+  } else {
+    startTextTurn(text);
+  }
 }
 
 // ── 탭 전환 ──
@@ -715,14 +776,17 @@ function startChat() {
 
 startBtn.addEventListener('click', startChat);
 nicknameInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') startChat();
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) startChat();
 });
 
 voiceModeBtn.addEventListener('click', enterVoiceMode);
 voiceCloseBtn.addEventListener('click', exitVoiceMode);
 sendBtn.addEventListener('click', sendText);
 textInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sendText();
+  // 한글 IME 조합 중(e.isComposing) Enter는 무시한다. 조합 중 Enter를 처리하면
+  // 마지막 글자가 확정되기 전에 전송돼, 확정 시 그 글자가 한 번 더 들어가 중복된다
+  // (예: "알려줘" 전송 후 "줘"가 또 붙던 버그). keyCode 229는 구형 브라우저 대비.
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) sendText();
 });
 
 tabButtons.forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
