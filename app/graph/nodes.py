@@ -132,6 +132,24 @@ def classify_intent_node(state: ConversationState) -> dict:
         turn_count=turn_count,
     )
 
+    # ── RAG 안전망: 키워드 분류가 GENERAL_CHAT으로 떨어졌더라도, KURE 검색이
+    # 전문문서를 강하게 매칭하면(dist < 임계값) HEALTH_CONSULT로 승격한다.
+    # 키워드 목록에 없는 표현("난청/보청기" 등)이 잡담으로 새어 RAG를 통째로
+    # 건너뛰고 엉뚱한 답을 하던 문제를 임베딩 유사도로 구제한다.
+    if intent == Intent.GENERAL_CHAT:
+        try:
+            store = get_langchain_store()
+            hits = store.search_documents(message, k=3)
+            hc = [h for h in hits if h.get("metadata", {}).get("category") == "healthcare_docs"]
+            if hc and hc[0].get("score", 9.9) < settings.INTENT_RAG_RESCUE_DISTANCE:
+                logger.info(
+                    f"🔁 RAG 승격: general_chat → health_consult "
+                    f"(dist={hc[0]['score']:.3f}, doc={hc[0]['metadata'].get('source_name')})"
+                )
+                intent, confidence = Intent.HEALTH_CONSULT, 0.7
+        except Exception as e:
+            logger.debug(f"RAG 안전망 스킵: {e}")
+
     logger.info(f"🏷️ intent={intent.value} | confidence={confidence:.2f} | msg={message[:30]}")
 
     # 응급 키워드 별도 추출
