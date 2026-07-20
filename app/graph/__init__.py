@@ -57,6 +57,7 @@ class ConversationState(TypedDict, total=False):
 
     # ── 대화 흐름 추적 ──
     repeated_question: bool                # 반복 질문 감지 여부
+    same_topic_followup: bool              # 같은 주제를 좁혀 다시 묻는 후속 질문 여부
     topic_drifted: bool                    # 주제 이탈 감지 여부
     medical_referral_given: bool           # 이번 세션에서 의료 권유 했는지
     previous_topics: list[str]             # 이전 대화 주제들 (반복 감지용)

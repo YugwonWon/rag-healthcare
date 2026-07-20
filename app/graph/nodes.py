@@ -3,6 +3,8 @@ LangGraph 노드 함수들
 각 노드는 ConversationState를 받아 변경할 필드만 dict로 반환한다.
 """
 
+import re
+
 from app.graph import ConversationState, Intent
 from app.graph.intent_classifier import classify_intent
 from app.graph.query_rewriter import extract_topic
@@ -88,8 +90,18 @@ async def preprocess_node(state: ConversationState) -> dict:
             if topic and topic not in previous_topics:
                 previous_topics.append(topic)
 
-    # ── 반복 질문 감지 ──
-    repeated_question = _detect_repeated_question(message, conversation_history)
+    # ── 같은 주제 후속 세부 질문 감지 ──
+    # 반복 질문 감지보다 먼저 본다. "욕창의 원인과 원리" → "욕창의 원인"은 겹침 비율이
+    # 1.0이라 반복 질문으로도 잡히는데, 그쪽 지침("처음 듣는 것처럼")은 초점 이동을
+    # 지시하지 않아 직전 답변을 그대로 다시 쓰게 된다. 표현이 달라졌다면 되묻는 게
+    # 아니라 초점을 좁힌 것으로 보고 이쪽을 우선한다.
+    same_topic_followup = _detect_same_topic_followup(message, conversation_history)
+
+    # ── 반복 질문 감지 (글자까지 똑같이 되묻는 치매 어르신의 진짜 반복) ──
+    repeated_question = (
+        False if same_topic_followup
+        else _detect_repeated_question(message, conversation_history)
+    )
 
     # ── 주제 이탈 감지 ──
     topic_drifted = _detect_topic_drift(message, recent_topic, conversation_history)
@@ -106,6 +118,7 @@ async def preprocess_node(state: ConversationState) -> dict:
         "turn_count": turn_count,
         "previous_topics": previous_topics,
         "repeated_question": repeated_question,
+        "same_topic_followup": same_topic_followup,
         "topic_drifted": topic_drifted,
     }
 
@@ -376,6 +389,12 @@ def build_system_prompt(state: ConversationState) -> tuple[str, bool]:
     if not is_voice and intent in _TEXT_DETAIL_INTENTS:
         system_prompt += prompts.TEXT_MODE_ADDENDUM
 
+    # ── 후속 세부 질문: 직전 답변 복사 방지 ──
+    # TEXT_MODE_ADDENDUM이 '①공감 ②원인 ③실천법 ④주의점 ⑤질문' 흐름을 지시하므로,
+    # 초점을 좁히라는 이 지침은 반드시 그 뒤에 와야 덮이지 않는다.
+    if state.get("same_topic_followup", False) and intent in _TEXT_DETAIL_INTENTS:
+        system_prompt += prompts.FOCUSED_FOLLOWUP_ADDENDUM
+
     return system_prompt, medical_referral_given
 
 
@@ -478,10 +497,36 @@ def _format_history(history: list[dict]) -> str:
         return "이전 대화 없음"
     parts = []
     for entry in history[-6:]:  # 최근 3쌍
-        role = "사용자" if entry.get("role") == "user" else "AI"
-        content = entry.get("content", "")[:200]
-        parts.append(f"{role}: {content}")
+        is_user = entry.get("role") == "user"
+        content = entry.get("content", "")
+        content = content[:200] if is_user else _condense_ai_turn(content)
+        parts.append(f"{'사용자' if is_user else 'AI'}: {content}")
     return "\n".join(parts)
+
+
+def _condense_ai_turn(content: str, limit: int = 50) -> str:
+    """직전 AI 답변은 첫 문장(또는 앞부분)만 남긴다.
+
+    답변 본문이 통째로 시스템 프롬프트에 들어가면, 비슷한 질문이 다시 왔을 때
+    소형 모델이 검색 문서를 새로 읽는 대신 바로 위 자기 답변을 그대로 복사해버린다
+    (2026-07 재현: "욕창의 원인과 원리" → "욕창의 원인"에 거의 동일한 답).
+    맥락 유지에 필요한 건 "무슨 주제로 답했는가"뿐이라 첫 문장이면 충분하다.
+    문자열 처리라 추가 지연은 없고, 오히려 프롬프트가 짧아진다.
+    """
+    text = content.strip()
+    if not text:
+        return ""
+    # 문장부호가 있으면 첫 문장까지. 단 첫 문장이 limit보다 길면 그대로 두지 않는다
+    # (TTS 후처리로 부호가 빠진 답변은 문단 전체가 '한 문장'으로 잡혀 복사 유인이 남는다).
+    m = re.match(r"[^.!?…\n]*[.!?…]", text)
+    if m and len(m.group()) <= limit:
+        return m.group().strip()
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if " " in head:
+        head = head[: head.rindex(" ")]
+    return head + "…"
 
 
 def _format_docs(docs: list[str]) -> str:
@@ -528,6 +573,39 @@ def _detect_repeated_question(message: str, history: list[dict]) -> bool:
             logger.info(f"🔄 반복 질문 감지 | 겹침: {intersection}")
             return True
 
+    return False
+
+
+def _detect_same_topic_followup(message: str, history: list[dict]) -> bool:
+    """직전 질문과 같은 주제를 좁혀서 다시 묻는 후속 질문인지 감지한다.
+
+    _detect_repeated_question(겹침 3개·비율 0.7)보다 느슨한 기준이다. 실제 사례인
+    "욕창의 원인과 원리를 알려줘" → "욕창의 원인에 대해서 알려줘"는 조사·어미를 걷어내면
+    공통 키워드가 {욕창, 원인} 2개뿐이라 반복 질문으로는 잡히지 않지만,
+    직전 답변을 그대로 복사하는 문제는 똑같이 일어난다.
+
+    완전히 동일한 질문은 치매 어르신의 진짜 '반복 질문'이므로 여기서 제외하고
+    REPEATED_QUESTION_ADDENDUM(처음 듣는 것처럼 답하기)에 맡긴다.
+    """
+    if not history:
+        return False
+
+    # 건강 키워드 사전으로 거르지 않는다 — '욕창'처럼 사전에 없는 질환명이 실제 사례였다.
+    # 상담 인텐트인지는 build_system_prompt에서 intent로 이미 걸러진다.
+    prev_user = next(
+        (e for e in reversed(history) if e.get("role") == "user"), None
+    )
+    if not prev_user:
+        return False
+
+    prev_text = prev_user.get("content", "").strip()
+    if not prev_text or prev_text == message.strip():
+        return False
+
+    overlap = _extract_content_keywords(message) & _extract_content_keywords(prev_text)
+    if len(overlap) >= 2:
+        logger.info(f"🎯 후속 세부 질문 감지 | 겹침: {overlap}")
+        return True
     return False
 
 
@@ -609,7 +687,7 @@ def _extract_content_keywords(text: str) -> set[str]:
 # 건강 관련 주제 판별 키워드 (실제 건강 불만/증상 표현만)
 _HEALTH_TOPIC_KEYWORDS = {
     "아프", "아파", "통증", "증상", "병원", "약", "수술", "검사",
-    "진료", "치료", "질환", "질병", "피부", "혆압", "혆당",
+    "진료", "치료", "질환", "질병", "피부", "혈압", "혈당",
     "당뇨", "수면", "잠", "기침", "두통", "어지러", "무릎", "허리",
     "관절", "변비", "설사", "요실금", "탈모", "갱년기",
     "난청", "골다공증", "호흡", "심장", "발톱", "손톱", "눈", "귀",
