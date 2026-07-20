@@ -220,6 +220,28 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_warm_stt())
         logger.info("🎙️ STT 모델 워밍업 시작(백그라운드)")
 
+    # LLM(Ollama) + 임베딩 워밍업 (백그라운드 — 재기동·장시간 유휴 후 첫 대화의
+    # 콜드스타트 방지). 짧은 프롬프트를 1토큰만 생성시켜 모델을 GPU에 상주시키고,
+    # KURE 임베딩도 한 번 태워 둔다. keep_alive=-1로 이후 유휴 언로드도 막는다.
+    async def _warm_llm():
+        try:
+            from app.model import get_llm
+            llm = get_llm()
+            await llm.chat(
+                [{"role": "user", "content": "안녕"}],
+                max_tokens=1,
+                keep_alive=-1,
+            )
+            try:
+                get_langchain_store().search_documents("워밍업", k=1)
+            except Exception:
+                pass
+            logger.info("🔥 LLM/임베딩 워밍업 완료 — 첫 대화 콜드스타트 제거")
+        except Exception as e:
+            logger.warning(f"LLM 워밍업 태스크 오류(비필수): {e}")
+    asyncio.create_task(_warm_llm())
+    logger.info("🔥 LLM 모델 워밍업 시작(백그라운드)")
+
     yield
     
     # 종료 시

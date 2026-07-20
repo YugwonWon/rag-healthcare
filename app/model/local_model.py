@@ -144,6 +144,9 @@ class OllamaClient:
             "think": False,
             "options": self._build_chat_options(temperature, max_tokens),
         }
+        # keep_alive: 워밍업에서 -1(무기한 상주)로 콜드스타트를 없애는 데 쓴다.
+        if "keep_alive" in kwargs and kwargs["keep_alive"] is not None:
+            payload["keep_alive"] = kwargs["keep_alive"]
 
         try:
             response = await client.post(
