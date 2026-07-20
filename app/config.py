@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     #   └ Ollama 공식 모델
     # ============================================================
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "gemma4-counseling-q4"  # Gemma4 E4B LoRA 파인튜닝 → Q4_K_M 양자화 (2026-07 전환, 구 kanana-counseling 대체)
+    OLLAMA_MODEL: str = "gemma4-e2b-counseling-q4"  # Gemma4 E2B LoRA 파인튜닝 → Q4_K_M 양자화 (2026-07 E4B→E2B 전환, 구 kanana-counseling 대체)
     LLM_TEMPERATURE: float = 0.6  # 응답 다양성(L4) 강화를 위해 0.4 → 0.6 (천편일률 완화)
     LLM_MAX_TOKENS: int = 512  # 공감+설명+유도질문 공간 확보 (256은 유도질문 전에 잘림)
     # 키보드로 직접 입력한 텍스트 턴 전용 상한 — 음성 제약(1~3문장)이 없어 답이

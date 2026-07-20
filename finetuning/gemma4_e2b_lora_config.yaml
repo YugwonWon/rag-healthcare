@@ -1,0 +1,26 @@
+# Gemma 4 E2B LoRA 파인튜닝 설정 — 소량 데이터(225샘플) 과적합 방지 최적화.
+# Kanana 학습 때와 같은 원칙(낮은 rank, 높은 dropout, 낮은 LR, 짧은 학습)을 따른다.
+model: mlx-community/gemma-4-e2b-it-4bit
+train: true
+data: ./finetuning/data_gemma4/mlx
+
+fine_tune_type: lora
+num_layers: 16          # 상위 16개 레이어만 LoRA 적용(대화 스타일만 학습, 지식 보존)
+lora_parameters:
+  rank: 8
+  dropout: 0.15          # 소량 데이터 과적합 방지(Kanana와 동일 값)
+  scale: 16.0
+
+batch_size: 2
+grad_accumulation_steps: 4   # effective batch = 8
+iters: 90                    # 225샘플 / effective batch 8 ≈ 28 step/epoch × 3epoch ≈ 84 → 90
+learning_rate: 1.0e-5
+max_seq_length: 1024
+
+steps_per_report: 5
+steps_per_eval: 15            # 자주 검증해 val loss 추이로 과적합 조기 확인
+val_batches: -1                # 검증셋 전체(25샘플) 사용
+save_every: 15                 # 여러 체크포인트 저장 → 최적 시점 선택 가능
+
+adapter_path: ./finetuning/output/gemma4-e2b-counseling-lora
+seed: 42
