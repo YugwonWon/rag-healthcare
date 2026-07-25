@@ -7,6 +7,7 @@ import re
 
 from app.graph import ConversationState, Intent
 from app.graph.intent_classifier import classify_intent
+from app.graph.intent_prototypes import classify_by_prototype
 from app.graph.query_rewriter import extract_topic
 from app.config import settings, prompts
 from app.model import get_llm
@@ -19,6 +20,10 @@ logger = get_logger(__name__)
 
 # 전처리 모듈 (지연 초기화)
 _health_detector: HealthSignalDetector | None = None
+
+# 프로토타입 임베딩으로 덮어쓰지 않는 안전·구조 의도.
+# 응급·차단·대화종료는 확률적 유사도가 아니라 규칙으로 결정론적으로 판단해야 한다.
+_SAFETY_INTENTS = (Intent.BLOCKED, Intent.EMERGENCY, Intent.END_CONVERSATION)
 
 
 def _get_health_detector() -> HealthSignalDetector:
@@ -144,6 +149,24 @@ def classify_intent_node(state: ConversationState) -> dict:
         recent_topic=recent_topic,
         turn_count=turn_count,
     )
+
+    # ── 프로토타입(예시 문장) 임베딩 분류 ──
+    # 주제 의도(건강상담·복약·생활습관·잡담)는 키워드 목록 대신 의미 유사도로
+    # 정한다. 키워드는 표현을 하나하나 등록해야 해서 "어지러"는 있는데 "핑 돌"은
+    # 없어 잡담으로 새는 식의 구멍이 계속 생긴다.
+    #
+    # 건드리지 않는 것:
+    #  - 안전 의도(BLOCKED/EMERGENCY/END_CONVERSATION): 확률적 판단에 맡기지 않는다.
+    #  - 명시적 후속질문(FOLLOWUP 0.85, "그럼 어떻게 해?"): 대화 구조라 임베딩과
+    #    성격이 다르다. 길이 기반 FOLLOWUP(0.75/0.6)만 재판단 대상.
+    if settings.INTENT_PROTOTYPE_ENABLED and intent not in _SAFETY_INTENTS:
+        if not (intent == Intent.FOLLOWUP and confidence >= 0.85):
+            proto_intent, sim = classify_by_prototype(message)
+            if proto_intent is not None and proto_intent != intent:
+                logger.info(
+                    f"🧭 프로토타입 분류: {intent.value} → {proto_intent.value} (sim={sim:.3f})"
+                )
+                intent, confidence = proto_intent, min(0.9, sim + 0.2)
 
     # ── RAG 안전망: 키워드 분류가 GENERAL_CHAT으로 떨어졌더라도, KURE 검색이
     # 전문문서를 강하게 매칭하면(dist < 임계값) HEALTH_CONSULT로 승격한다.

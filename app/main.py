@@ -236,6 +236,13 @@ async def lifespan(app: FastAPI):
                 get_langchain_store().search_documents("워밍업", k=1)
             except Exception:
                 pass
+            # 의도 분류 프로토타입도 미리 임베딩해 둔다(첫 분류에서 수십 개를
+            # 한꺼번에 임베딩하느라 느려지는 것을 방지).
+            try:
+                from app.graph.intent_prototypes import build_prototypes
+                build_prototypes()
+            except Exception:
+                pass
             logger.info("🔥 LLM/임베딩 워밍업 완료 — 첫 대화 콜드스타트 제거")
         except Exception as e:
             logger.warning(f"LLM 워밍업 태스크 오류(비필수): {e}")
