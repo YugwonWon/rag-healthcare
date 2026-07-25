@@ -197,11 +197,14 @@ def retrieve_node(state: ConversationState) -> dict:
     # 대화예제(conversations)보다 전문 문서(healthcare_docs)를 우선 참고한다.
     # 상위 k개만 뽑아 거르면 대화예제가 상위를 차지할 때 전문 문서가 몇 개 안 남으므로,
     # 넉넉히(k*4) 검색한 뒤 healthcare_docs만 골라 상위 RAG_TOP_K개를 채운다.
+    # 거리(score, 낮을수록 유사)가 RAG_MAX_DISTANCE를 넘는 문서는 버린다 —
+    # 코퍼스에 없는 주제일 때 무관 문서가 주입돼 답변이 산으로 가는 것 방지.
     store = get_langchain_store()
     doc_results = store.search_documents(query, k=settings.RAG_TOP_K * 4)
     retrieved_docs = [
         d.get("content", "")[:300] for d in doc_results
         if d.get("metadata", {}).get("category") == "healthcare_docs"
+        and d.get("score", 9.9) < settings.RAG_MAX_DISTANCE
     ][:settings.RAG_TOP_K]
 
     # GraphRAG 지식그래프 검색 (Neo4j)
