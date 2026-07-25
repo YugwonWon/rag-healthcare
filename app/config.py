@@ -44,7 +44,13 @@ class Settings(BaseSettings):
     # 키보드로 직접 입력한 텍스트 턴 전용 상한 — 음성 제약(1~3문장)이 없어 답이
     # 길어질 수 있으므로 넉넉히 잡는다(TEXT_MODE_ADDENDUM과 짝을 이룸).
     LLM_MAX_TOKENS_TEXT: int = 2048
-    
+    # 텍스트 턴 전용 모델(선택). 비워두면 OLLAMA_MODEL을 그대로 써서 기존 동작과 같다.
+    # 음성 턴은 지연이 중요해 작은 모델(E2B 4.6B, 128토큰 1.10초)을 쓰고, 텍스트 턴은
+    # 어법이 중요해 큰 모델(E4B 7.5B, 1.79초)을 쓰기 위한 분기. 실측(2026-07) 동일
+    # 프롬프트·동일 참고문서에서 E2B는 "심장 박동에 문제가 생기면까지" 같은 비문을
+    # 내는 반면 E4B는 어법이 안정적이고 문서의 지시(어지럼 형태부터 확인)도 지켰다.
+    OLLAMA_MODEL_TEXT: Optional[str] = None
+
     # OpenAI 설정 (Fallback용)
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_MODEL: str = "gpt-4o-mini"

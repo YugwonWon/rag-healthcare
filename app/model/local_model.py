@@ -377,8 +377,10 @@ class LocalEmbedding:
 class LocalLLM(BaseLLM):
     """로컬 LLM (Ollama 기반)"""
     
-    def __init__(self):
-        self.client = OllamaClient()
+    def __init__(self, model: Optional[str] = None):
+        # model=None이면 settings.OLLAMA_MODEL(기존 동작). 텍스트 턴 전용 모델을
+        # 쓰려는 호출부만 모델명을 넘긴다.
+        self.client = OllamaClient(model=model)
         self._embedding = LocalEmbedding()
     
     async def generate(self, prompt: str, **kwargs) -> str:

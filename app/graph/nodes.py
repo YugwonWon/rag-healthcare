@@ -413,8 +413,9 @@ async def generate_response_node(state: ConversationState) -> dict:
 
     system_prompt, medical_referral_given = build_system_prompt(state)
 
-    # LLM 호출
-    llm = get_llm()
+    # LLM 호출 — 텍스트 턴은 어법이 중요해 큰 모델을 쓸 수 있다(OLLAMA_MODEL_TEXT).
+    # 설정이 비어 있으면 음성과 같은 모델이라 기존 동작과 동일하다.
+    llm = get_llm(is_voice=state.get("is_voice", True))
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": message},

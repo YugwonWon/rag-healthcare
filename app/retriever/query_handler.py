@@ -61,7 +61,8 @@ class RAGQueryHandler:
         self,
         nickname: str,
         query: str,
-        include_history: bool = True
+        include_history: bool = True,
+        is_voice: bool = True,
     ) -> Dict[str, Any]:
         """
         사용자 쿼리 처리 (LangGraph 기반)
@@ -72,7 +73,10 @@ class RAGQueryHandler:
             nickname: 사용자 닉네임
             query: 사용자 질문
             include_history: 대화 기록 포함 여부
-        
+            is_voice: True=음성(STT) 턴, False=키보드 입력 턴. 응답 길이와
+                텍스트 전용 모델(OLLAMA_MODEL_TEXT) 선택에 쓰인다. 기본값이
+                True라 인자를 넘기지 않는 기존 호출부는 동작이 바뀌지 않는다.
+
         Returns:
             Dict containing:
                 - response: AI 응답
@@ -87,6 +91,7 @@ class RAGQueryHandler:
         initial_state: ConversationState = {
             "nickname": nickname,
             "message": query,
+            "is_voice": is_voice,
         }
         
         # 그래프 실행

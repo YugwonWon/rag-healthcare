@@ -110,7 +110,9 @@ async def stream_voice_turn(
     state["system_prompt"] = system_prompt
     state["medical_referral_given"] = medical_referral_given
 
-    llm = get_llm()
+    # 음성 턴은 지연이, 텍스트 턴은 어법이 중요해 모델을 나눌 수 있다.
+    # OLLAMA_MODEL_TEXT가 비어 있으면 둘 다 같은 모델(기존 동작).
+    llm = get_llm(is_voice=is_voice)
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": message},

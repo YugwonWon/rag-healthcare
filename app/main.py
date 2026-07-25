@@ -407,10 +407,13 @@ async def chat(
         )
         
         # 2. RAG 기반 응답 생성 (NER + N-gram 전처리 포함)
+        # /chat은 키보드로 입력한 텍스트 턴이다(Gradio·프론트 텍스트 입력).
+        # is_voice=False로 넘겨야 텍스트용 상세 응답과 텍스트 전용 모델이 적용된다.
         result = await handler.process_query(
             nickname=request.nickname,
             query=request.message,
-            include_history=request.include_history
+            include_history=request.include_history,
+            is_voice=False,
         )
         
         # 응답 추출 (dict 형태로 반환됨)
