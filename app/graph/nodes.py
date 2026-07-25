@@ -149,14 +149,25 @@ def classify_intent_node(state: ConversationState) -> dict:
     # 전문문서를 강하게 매칭하면(dist < 임계값) HEALTH_CONSULT로 승격한다.
     # 키워드 목록에 없는 표현("난청/보청기" 등)이 잡담으로 새어 RAG를 통째로
     # 건너뛰고 엉뚱한 답을 하던 문제를 임베딩 유사도로 구제한다.
-    if intent == Intent.GENERAL_CHAT:
+    #
+    # 길이 기반 FOLLOWUP(신뢰도 0.75/0.6)도 구제 대상에 포함한다. 어르신은 원래
+    # 짧게 말씀하셔서("손이 떨려", "발이 자꾸 부어") 대화가 시작된 뒤에는 건강
+    # 호소가 "10자 이하 → 후속질문" 규칙에 걸려버린다. 실측(2026-07) 같은 문장이
+    # 첫 메시지면 health_consult, 대화 중이면 followup으로 갈렸다. FOLLOWUP은
+    # 검색은 하지만 프롬프트가 "2~3문장으로 짧게"뿐이라 구체적 대처법 지시가
+    # 빠져 답변이 부실해진다. 명시적 후속 패턴(0.85, "그럼 어떻게 해?")은 진짜
+    # 후속질문이므로 구제 대상에서 제외한다.
+    rescue_target = intent == Intent.GENERAL_CHAT or (
+        intent == Intent.FOLLOWUP and confidence <= 0.75
+    )
+    if rescue_target:
         try:
             store = get_langchain_store()
             hits = store.search_documents(message, k=3)
             hc = [h for h in hits if h.get("metadata", {}).get("category") == "healthcare_docs"]
             if hc and hc[0].get("score", 9.9) < settings.INTENT_RAG_RESCUE_DISTANCE:
                 logger.info(
-                    f"🔁 RAG 승격: general_chat → health_consult "
+                    f"🔁 RAG 승격: {intent.value} → health_consult "
                     f"(dist={hc[0]['score']:.3f}, doc={hc[0]['metadata'].get('source_name')})"
                 )
                 intent, confidence = Intent.HEALTH_CONSULT, 0.7
