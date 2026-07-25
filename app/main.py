@@ -232,6 +232,16 @@ async def lifespan(app: FastAPI):
                 max_tokens=1,
                 keep_alive=-1,
             )
+            # 텍스트 전용 모델이 따로 있으면 그것도 상주시킨다. 안 그러면 5분
+            # 유휴 후 언로드돼 텍스트 첫 질문이 16.5초(로드 포함) 걸린다 —
+            # 상주 시 8.9초. 두 모델 합쳐 9.0GB로 32GB 중 여유가 충분하다.
+            llm_text = get_llm(is_voice=False)
+            if llm_text is not llm:
+                await llm_text.chat(
+                    [{"role": "user", "content": "안녕"}],
+                    max_tokens=1,
+                    keep_alive=-1,
+                )
             try:
                 get_langchain_store().search_documents("워밍업", k=1)
             except Exception:
