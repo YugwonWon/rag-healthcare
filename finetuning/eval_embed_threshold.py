@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -98,7 +99,11 @@ def thr_for_recall(scores: np.ndarray, y: np.ndarray, target: float) -> float | 
 
 
 DEPLOY_CSV = ROOT / "data/eval/deployment_set.csv"
-TESTER = "써니"          # 시스템의 증상 범위를 의도적으로 점검한 세션
+# 시스템의 증상 범위를 의도적으로 점검한 세션의 별명. 실제 이용자 별명이므로
+# 코드에 적지 않는다 — 이 저장소는 공개다. 환경변수로 주입한다.
+#   EVAL_TESTER_NICKNAME=<별명> python finetuning/eval_embed_threshold.py
+# 비워 두면 분할 없이 전체를 자연 발화로 본다(집계는 되지만 논문의 표와 다르다).
+TESTER = os.environ.get("EVAL_TESTER_NICKNAME", "")
 
 
 def load_deployment() -> tuple[list[str], np.ndarray]:

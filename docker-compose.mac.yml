@@ -71,7 +71,7 @@ services:
   # ── ngrok 서비스 비활성화 (2026-06-11) ──────────────────────────────
   # 공개 터널을 Tailscale Funnel(호스트 네이티브)로 이전.
   #   - ngrok 무료는 동시 세션 1개 제한 → 다른 프로젝트(8077 ngrok)와 충돌(ERR_334)
-  #   - Tailscale Funnel: https://yugwon-macmini.tail7f37ba.ts.net → 127.0.0.1:8000
+  #   - Tailscale Funnel: https://<your-host>.ts.net → 127.0.0.1:8000
   #     `tailscale funnel --bg 8000` 으로 켜짐(재부팅 후 자동 복원). 워치독이 점검.
   # 다시 ngrok 으로 돌리려면 아래 주석 해제 + app 의 depends_on 복원.
   # ngrok:
@@ -80,7 +80,7 @@ services:
   #   restart: unless-stopped
   #   command: >
   #     http app:8000
-  #     --domain=acronymous-nonobsessive-chong.ngrok-free.dev
+  #     --domain=your-domain.ngrok-free.dev
   #     --log=stdout
   #   env_file:
   #     - .env.local

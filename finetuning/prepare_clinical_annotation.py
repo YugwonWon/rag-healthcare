@@ -12,7 +12,7 @@
 사용법:
   # 1) 대상 집합을 동결한다 (이후 모든 분석이 이 파일을 기준으로 한다)
   python finetuning/prepare_clinical_annotation.py freeze \
-      --until 2026-08-02 --exclude 원유권 load --out data/eval/deployment_set.csv
+      --until 2026-08-02 --exclude <연구자별명> load --out data/eval/deployment_set.csv
 
   # 2) 주석자별 시트를 만든다
   python finetuning/prepare_clinical_annotation.py export --annotators 2
@@ -216,7 +216,7 @@ def main() -> None:
     f = sub.add_parser("freeze"); f.set_defaults(fn=cmd_freeze)
     f.add_argument("--until", default="2026-08-02")
     f.add_argument("--exclude", nargs="*", default=[],
-                   help="별명에 이 문자열이 들어가면 제외한다 (예: 원유권 load test)")
+                   help="별명에 이 문자열이 들어가면 제외한다 (연구진·부하시험 계정)")
     e = sub.add_parser("export"); e.set_defaults(fn=cmd_export)
     e.add_argument("--annotators", type=int, default=2)
     k = sub.add_parser("kappa"); k.set_defaults(fn=cmd_kappa)

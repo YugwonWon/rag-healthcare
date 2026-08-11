@@ -204,7 +204,13 @@ start_all() {
 
     # ── 4. ngrok Tunnel ──
     echo -e "\n${YELLOW}[4/4] ngrok Tunnel...${NC}"
-    NGROK_DOMAIN="${NGROK_DOMAIN:-acronymous-nonobsessive-chong.ngrok-free.dev}"
+    # 도메인은 .env(.local)에서만 받는다 — 저장소가 공개라 기본값으로 적어 두면
+    # 운영 백엔드 주소가 그대로 노출된다.
+    if [ -z "${NGROK_DOMAIN:-}" ]; then
+        echo -e "  ${RED}✗ NGROK_DOMAIN이 없습니다. .env.local에 설정하세요.${NC}"
+        echo -e "    예) NGROK_DOMAIN=your-domain.ngrok-free.dev"
+        return 1 2>/dev/null || exit 1
+    fi
     if command -v ngrok &> /dev/null; then
         pkill -f "ngrok" 2>/dev/null || true
         sleep 1
@@ -224,7 +230,7 @@ start_all() {
     echo -e "${GREEN}═══════════════════════════════════════${NC}"
     echo ""
     echo "  로컬 API:  http://localhost:${API_PORT}"
-    echo "  공개 URL:  https://${NGROK_DOMAIN:-acronymous-nonobsessive-chong.ngrok-free.dev}"
+    echo "  공개 URL:  https://${NGROK_DOMAIN}"
     echo "  Swagger:   http://localhost:${API_PORT}/docs"
     echo "  헬스체크:  http://localhost:${API_PORT}/health"
     echo ""

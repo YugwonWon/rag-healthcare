@@ -130,7 +130,7 @@ start_all() {
     echo -e "${GREEN}═══════════════════════════════════════${NC}"
     echo ""
     echo "  로컬 API:   http://localhost:8000"
-    echo "  공개 URL:   https://${NGROK_DOMAIN:-acronymous-nonobsessive-chong.ngrok-free.dev}"
+    echo "  공개 URL:   https://${NGROK_DOMAIN:-(.env.local의 NGROK_DOMAIN 미설정)}"
     echo "  Swagger:    http://localhost:8000/docs"
     echo "  ngrok 대시: http://localhost:4040"
     echo ""

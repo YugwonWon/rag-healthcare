@@ -216,8 +216,11 @@ class Settings(BaseSettings):
     # Bareun 형태소 분석기 API 키
     BAREUN_API_KEY: Optional[str] = None
 
-    # 허용할 프론트엔드 도메인 목록 (쉼표 구분)
-    ALLOWED_ORIGINS: str = "https://acronymous-nonobsessive-chong.ngrok-free.dev"
+    # 허용할 프론트엔드 도메인 목록 (쉼표 구분). 기본값을 두지 않는다 —
+    # 저장소가 공개라 실제 운영 주소를 코드에 적으면 그대로 공개된다.
+    # .env(.local)의 ALLOWED_ORIGINS로 주입한다. 비어 있으면 CORS가 아무 것도
+    # 허용하지 않아 브라우저 프론트가 붙지 못하므로, 배포 전에 반드시 설정한다.
+    ALLOWED_ORIGINS: str = ""
 
     class Config:
         env_file = ".env"

@@ -6,6 +6,8 @@ services:
     startCommand: python render/app.py
     envVars:
       - key: BACKEND_URL
-        value: https://acronymous-nonobsessive-chong.ngrok-free.dev
+        # 실제 주소는 Render 대시보드에서 넣는다 — 저장소가 공개라
+        # 여기에 적으면 운영 백엔드 주소가 그대로 노출된다.
+        sync: false
       - key: PYTHON_VERSION
         value: "3.11"
