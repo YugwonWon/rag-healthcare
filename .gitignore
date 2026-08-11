@@ -230,3 +230,16 @@ reports/
 
 # 파인튜닝 학습 데이터 — 형상관리 제외(prepare_counseling_data.py로 재현)
 finetuning/data_gemma4/
+
+# 평가 자료 일체 — 폴더째 제외한다. 운영 로그 원문(deployment_set.csv)과 임상
+# 주석 시트만이 아니라, 도메인 평가셋 387건도 실제 상담 대화에서 추출한 것이라
+# 이용자 발화가 섞여 있다. 재현은 스크립트와 논문의 자료 기술로 한다.
+data/eval/
+
+# 임베딩·언어모델 가중치와 허브 캐시 — 각각 수 GB라 저장소에 들어갈 것이 아니다.
+# models_mlx는 convert_mlx.py가, .hf_cache는 최초 실행이 알아서 채운다.
+.hf_cache/
+finetuning/models_mlx/
+
+# macOS 파인더 부산물
+.DS_Store
