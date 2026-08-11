@@ -1044,7 +1044,9 @@ class _NoCacheStaticFiles(StaticFiles):
 
 # 신규 저지연 프론트(/doctor) 정적 서빙 — same-origin이라 CORS/이중 홉 없음.
 # "/chat"은 기존 POST /chat API와 겹쳐서 쓸 수 없어 "/doctor"로 마운트
-# (브랜드명 "건강박사챗봇"에서 따옴). 모든 API 라우트 정의 뒤에 마운트
+# (구 브랜드명 "건강박사챗봇"에서 따온 경로다. 브랜드는 "온하루"로 바뀌었으나
+#  경로는 그대로 둔다 — 배포된 ngrok 주소와 이용자 북마크가 이 경로를 쓴다).
+# 모든 API 라우트 정의 뒤에 마운트
 # (경로가 겹치지 않아 순서 자체는 안전하지만, 명시적으로 라우트들과 분리해 둔다).
 _web_dir = _Path(__file__).resolve().parent.parent / "web"
 if _web_dir.is_dir():

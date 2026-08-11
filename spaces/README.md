@@ -1,8 +1,8 @@
 ---
-title: 치매노인 맞춤형 헬스케어 챗봇
-emoji: 🏥
-colorFrom: blue
-colorTo: purple
+title: 온하루
+emoji: 🌅
+colorFrom: orange
+colorTo: yellow
 sdk: gradio
 sdk_version: 5.9.1
 app_file: app.py
@@ -10,7 +10,7 @@ pinned: false
 license: mit
 ---
 
-# 🏥 치매노인 맞춤형 헬스케어 RAG 챗봇
+# 🌅 온하루 — 치매노인 맞춤형 헬스케어 RAG 챗봇
 
 따뜻하고 친절한 AI 도우미와 대화해보세요.
 

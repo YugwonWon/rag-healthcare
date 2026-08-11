@@ -563,13 +563,42 @@ async def save_patient_profile(
     return f"✅ {nickname}님의 프로필이 저장되었습니다.\n📋 건강정보 개인화 활용: {consent_status}"
 
 
+
+def _brand_head() -> str:
+    """탭 아이콘과 홈 화면 추가용 아이콘을 <head>에 심는다.
+
+    Gradio는 앱 디렉터리의 파일을 정적으로 서빙하지 않으므로 경로를 걸 수 없다.
+    그래서 PNG를 data URI로 인라인한다. iOS의 "홈 화면에 추가"는 apple-touch-icon을
+    PNG로만 받아 SVG로는 대체되지 않는다(아이콘 대신 페이지 스크린샷이 붙는다).
+
+    아이콘 원본은 web/icon-*.png이며 scripts/make_icons.py가 굽는다.
+    파일이 없으면 태그만 빠지고 앱은 그대로 뜬다 — 배포가 아이콘 때문에 죽지 않게.
+    """
+    import base64
+    from pathlib import Path
+
+    tags = [
+        '<meta name="theme-color" content="#fff9f2">',
+        '<meta name="apple-mobile-web-app-title" content="온하루">',
+        '<meta name="apple-mobile-web-app-capable" content="yes">',
+        '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+    ]
+    here = Path(__file__).resolve().parent
+    for fname, rel in (("icon-180.png", "apple-touch-icon"), ("icon-32.png", "icon")):
+        p = here / fname
+        if p.exists():
+            b64 = base64.b64encode(p.read_bytes()).decode()
+            tags.append(f'<link rel="{rel}" href="data:image/png;base64,{b64}">')
+    return "\n".join(tags)
+
+
 # Gradio UI 테마 및 CSS
 CUSTOM_THEME = "soft"
 
 CUSTOM_CSS = """
 .container { max-width: 900px; margin: auto; }
 .greeting-box { 
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, #bb5219 0%, #cf6a22 100%);
     color: white;
     padding: 20px;
     border-radius: 15px;
@@ -579,7 +608,7 @@ CUSTOM_CSS = """
     background: #f8f9fa;
     padding: 15px;
     border-radius: 10px;
-    border-left: 4px solid #667eea;
+    border-left: 4px solid #bb5219;
 }
 .status-box {
     padding: 10px 16px;
@@ -808,7 +837,7 @@ HANDSFREE_INIT_JS = """
 """
 
 
-with gr.Blocks(title="치매노인 맞춤형 헬스케어 챗봇", css="#vad_b64, #tts_player, #hf_ctrl {display: none !important;}") as demo:
+with gr.Blocks(title="온하루", head=_brand_head(), css="#vad_b64, #tts_player, #hf_ctrl {display: none !important;}") as demo:
     
     with gr.Row():
         with gr.Column(scale=4):
@@ -884,7 +913,7 @@ with gr.Blocks(title="치매노인 맞춤형 헬스케어 챗봇", css="#vad_b64
             gr.HTML(
                 f'<div style="text-align:center;margin:2px 0 8px;">'
                 f'<a href="{BACKEND_URL}/doctor/" target="_blank" rel="noopener" '
-                f'style="font-size:13px;color:#667eea;">⚡ 건강박사 챗봇 새 화면 (더 빠른 음성 대화, 새 창에서 열기)</a></div>'
+                f'style="font-size:13px;color:#bb5219;">⚡ 온하루 새 화면 (더 빠른 음성 대화, 새 창에서 열기)</a></div>'
             )
             with gr.Accordion("🎤 또는 눌러서 말하기 (수동)", open=False):
                 voice_input = gr.Audio(

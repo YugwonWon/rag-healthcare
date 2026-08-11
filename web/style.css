@@ -1,28 +1,33 @@
 * { box-sizing: border-box; }
 
 :root {
-  --primary-1: #4f6df5;
-  --primary-2: #8b5cf6;
-  --primary-grad: linear-gradient(135deg, var(--primary-1) 0%, var(--primary-2) 100%);
+  /* 브랜드 "온하루" — 이름의 온(溫)을 아침 햇살로 읽은 팔레트.
+     --primary-1은 흰 글자를 얹는 색이라 대비를 기준으로 골랐다. 구 남보라
+     (#4f6df5)는 흰 글자와 3.4:1이었는데, 백내장·저시력이 흔한 이용자층에서
+     가장 먼저 무너지는 값이다. #bb5219는 4.8:1로 본문 기준(4.5:1)을 넘긴다.
+     --primary-2는 글자를 얹지 않는 장식 전용이라 밝게 두어도 된다. */
+  --primary-1: #bb5219;
+  --primary-2: #e08a3c;
+  --primary-grad: linear-gradient(135deg, #bb5219 0%, #cf6a22 100%);
   /* 오브는 상태를 색이 아닌 움직임으로 구분(ChatGPT 벤치마크) — 전 상태
-     공통 흰색+하늘/인디고 파도 톤(전체 UI 남보라 계열과 맞춤). */
-  --listen-1: #f4f7ff;
-  --listen-2: #8ca8f7;
+     공통 흰빛 바탕 + 햇살 파도. orb.js의 COLORS와 값을 맞춰 둔다. */
+  --listen-1: #fff8f0;
+  --listen-2: #f0a860;
   --listen-grad: linear-gradient(135deg, var(--listen-1) 0%, var(--listen-2) 100%);
-  --speak-1: #eef4ff;
-  --speak-2: #6b93f5;
+  --speak-1: #fff6ec;
+  --speak-2: #e07a2e;
   --speak-grad: linear-gradient(135deg, var(--speak-1) 0%, var(--speak-2) 100%);
-  --ink: #20202b;
-  --muted: #6b6f80;
+  --ink: #2b2018;
+  --muted: #8a7466;
   --surface: #ffffff;
-  --surface-2: #f3f1fb;
-  --border: #e7e5f2;
+  --surface-2: #fdf1e4;
+  --border: #f0e2d3;
 }
 
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  background: linear-gradient(160deg, #f6f5fc 0%, #eef1fb 45%, #f8f6fb 100%);
+  background: linear-gradient(160deg, #fff9f2 0%, #fdf1e4 45%, #fffaf4 100%);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
 }
@@ -39,32 +44,104 @@ body {
   flex-direction: column;
 }
 
+/* ── 시작 화면 ─────────────────────────────────────────────
+   해가 떠오르는 일러스트 위에 이름과 입력만 남긴다. 여기서 읽을 것은 네 줄이며,
+   그 이상 늘리지 않는다 — 인지장애가 있는 이용자에게는 읽을 거리가 곧 부담이다.
+   가로 720px을 넘으면 그림과 글을 좌우로 벌린다(같은 마크업, 배치만 바뀜). */
 #start-screen {
+  padding: 0;
+  max-width: none;
   justify-content: center;
-  align-items: center;
-  text-align: center;
-  gap: 14px;
+  align-items: stretch;
+  text-align: left;
+  gap: 0;
+}
+.start-inner {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* 일러스트가 남는 높이를 전부 먹는다. 비율대로만 두면 세로가 긴 폰에서
+   위쪽에 빈 띠가 남았다. svg의 preserveAspectRatio="xMidYMid slice"가
+   모자란 쪽을 잘라내며 채우므로, 화면이 길수록 해가 커질 뿐 여백은 안 생긴다. */
+.start-art {
+  flex: 1 1 auto;
+  min-height: 190px;
+  overflow: hidden;
+}
+.start-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.start-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 24px 28px;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
 }
 #start-screen h1 {
-  font-size: 28px;
+  /* 그라데이션 글자(color:transparent)는 대비가 먼저 무너져 단색으로 되돌렸다.
+     그라데이션은 배경 일러스트가 맡는다. */
+  font-size: clamp(36px, 9vw, 46px);
   font-weight: 800;
-  margin-bottom: 0;
-  background: var(--primary-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  margin: 0;
+  color: var(--ink);
+}
+.tagline {
+  font-size: clamp(17px, 4.4vw, 20px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--primary-1);
+  margin: 0;
 }
 .intro {
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.65;
-  text-align: left;
-  background: var(--surface);
-  border-left: 4px solid var(--primary-1);
-  border-radius: 12px;
-  padding: 16px 18px;
-  margin: 0 0 8px;
-  box-shadow: 0 4px 16px rgba(79, 109, 245, 0.08);
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0 0 2px;
+}
+.start-foot {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+  margin: 2px 0 0;
+}
+/* 어르신 손끝을 기준으로 잡은 크기 — 화면이 좁아져도 이 값들은 줄이지 않는다. */
+#start-screen #nickname { padding: 16px 15px; font-size: 17px; border-width: 2px; }
+#start-screen #start-btn { padding: 18px; font-size: 19px; font-weight: 700; }
+
+@media (min-width: 720px) {
+  .start-inner {
+    max-width: 1000px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 48px;
+    padding: 0 40px;
+    /* 화면 정중앙에 두면 위가 비어 보인다 — 시선이 머무는 자리는 기하학적
+       중앙보다 조금 위다. 아래쪽에 여백을 더 줘서 블록을 끌어올린다. */
+    margin-bottom: 7vh;
+  }
+  /* 가로 배치에서는 잘라낼 이유가 없다 — 비율 그대로 둔다 */
+  .start-art { flex: 1 1 46%; min-height: 0; }
+  .start-art svg { height: auto; }
+  .start-panel {
+    flex: 0 1 400px;
+    gap: 14px;
+    padding: 0;
+  }
+  #start-screen h1 { font-size: 58px; }
+  .intro { font-size: 16px; }
+  .start-foot { text-align: left; }
 }
 
 #nickname, #text-input,
@@ -81,7 +158,7 @@ input[type="text"], input[type="number"], input[type="password"], textarea {
 input:focus, textarea:focus {
   outline: none;
   border-color: var(--primary-1);
-  box-shadow: 0 0 0 3px rgba(79, 109, 245, 0.12);
+  box-shadow: 0 0 0 3px rgba(187, 82, 25, 0.14);
 }
 
 button {
@@ -257,7 +334,7 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   line-height: 1.45;
   font-size: 15px;
   white-space: pre-wrap;
-  box-shadow: 0 2px 8px rgba(40, 30, 90, 0.06);
+  box-shadow: 0 2px 8px rgba(120, 80, 50, 0.07);
 }
 .bubble.user {
   align-self: flex-end;
@@ -347,8 +424,8 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   inset: 4px;
   border-radius: 50%;
   background: conic-gradient(from 0deg,
-    rgba(79, 109, 245, 0.55), rgba(139, 92, 246, 0.55),
-    rgba(79, 109, 245, 0.08), rgba(139, 92, 246, 0.55), rgba(79, 109, 245, 0.55));
+    rgba(224, 122, 46, 0.55), rgba(245, 164, 94, 0.55),
+    rgba(224, 122, 46, 0.08), rgba(245, 164, 94, 0.55), rgba(224, 122, 46, 0.55));
   filter: blur(6px);
   opacity: 0.3;
   animation: orbSwirl 14s linear infinite;
@@ -367,7 +444,7 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   transform: scale(calc(1 + var(--level) * 0.32));
   transition: transform 0.06s linear, background 0.4s ease;
   box-shadow:
-    0 8px 22px rgba(79, 109, 245, 0.22),
+    0 8px 22px rgba(187, 82, 25, 0.22),
     inset 0 -10px 18px rgba(0, 0, 0, 0.07);
 }
 
@@ -393,7 +470,7 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 2px solid rgba(79, 109, 245, 0.25);
+  border: 2px solid rgba(224, 122, 46, 0.28);
   opacity: 0;
 }
 
@@ -485,7 +562,7 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   padding: 5px 12px;
   font-size: 12.5px;
   color: var(--muted, #6b6f80);
-  background: color-mix(in srgb, var(--primary-1, #4f6df5) 10%, transparent);
+  background: color-mix(in srgb, var(--primary-1, #bb5219) 10%, transparent);
   border-radius: 12px;
   text-align: center;
   align-self: center;
