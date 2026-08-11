@@ -204,14 +204,11 @@ start_all() {
 
     # ── 4. ngrok Tunnel ──
     echo -e "\n${YELLOW}[4/4] ngrok Tunnel...${NC}"
-    # 도메인은 .env(.local)에서만 받는다 — 저장소가 공개라 기본값으로 적어 두면
-    # 운영 백엔드 주소가 그대로 노출된다.
+    # 도메인은 .env(.local)에서만 받는다. 공개 터널은 Tailscale Funnel로 옮겼으므로
+    # NGROK_DOMAIN이 없는 것이 정상이며, 그때는 이 단계를 건너뛴다.
     if [ -z "${NGROK_DOMAIN:-}" ]; then
-        echo -e "  ${RED}✗ NGROK_DOMAIN이 없습니다. .env.local에 설정하세요.${NC}"
-        echo -e "    예) NGROK_DOMAIN=your-domain.ngrok-free.dev"
-        return 1 2>/dev/null || exit 1
-    fi
-    if command -v ngrok &> /dev/null; then
+        echo -e "  ${YELLOW}⏭  NGROK_DOMAIN 미설정 — 건너뜁니다(공개 터널은 Tailscale Funnel).${NC}"
+    elif command -v ngrok &> /dev/null; then
         pkill -f "ngrok" 2>/dev/null || true
         sleep 1
         nohup ngrok http "$API_PORT" --domain "$NGROK_DOMAIN" \

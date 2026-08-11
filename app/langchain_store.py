@@ -188,6 +188,64 @@ class LangChainDataStore:
             logger.error(f"분석 스키마 초기화 오류: {e}")
             return False
 
+    async def ensure_sessions_schema(self) -> bool:
+        """브라우저 세션 테이블을 보장한다 (idempotent)."""
+        if not self._use_postgres:
+            return False
+        try:
+            async with self.get_connection() as conn:
+                await conn.execute(SESSIONS_SCHEMA_SQL)
+            logger.info("sessions 테이블 준비 완료")
+            return True
+        except Exception as e:
+            logger.error(f"세션 스키마 초기화 오류: {e}")
+            return False
+
+    async def create_session(self, nickname: str) -> Optional[str]:
+        """닉네임에 묶인 세션 토큰을 발급한다. 원문 토큰은 여기서만 존재한다."""
+        if not self._use_postgres:
+            return None
+        import hashlib
+        import secrets
+        token = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        try:
+            async with self.get_connection() as conn:
+                await conn.execute(
+                    "INSERT INTO sessions (token_hash, nickname) VALUES ($1, $2)",
+                    digest, nickname,
+                )
+            return token
+        except Exception as e:
+            logger.error(f"세션 발급 오류: {e}")
+            return None
+
+    async def resolve_session(self, token: str) -> Optional[str]:
+        """토큰을 닉네임으로 푼다. 만료됐거나 없으면 None.
+
+        기기가 토큰을 기억하는 구조라 만료를 짧게 두면 어르신이 닉네임을 다시
+        입력해야 한다. 그래서 마지막 사용 시점부터 180일로 넉넉히 잡고, 쓸 때마다
+        갱신한다."""
+        if not self._use_postgres or not token:
+            return None
+        import hashlib
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        try:
+            async with self.get_connection() as conn:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE sessions SET last_seen = NOW()
+                     WHERE token_hash = $1
+                       AND last_seen > NOW() - INTERVAL '180 days'
+                    RETURNING nickname
+                    """,
+                    digest,
+                )
+                return row["nickname"] if row else None
+        except Exception as e:
+            logger.error(f"세션 조회 오류: {e}")
+            return None
+
     async def ensure_profile_consent_column(self) -> bool:
         """profiles 테이블에 health_info_consent 컬럼을 보장한다 (idempotent).
 
@@ -715,6 +773,22 @@ CREATE TABLE IF NOT EXISTS conversation_logs (
 CREATE INDEX IF NOT EXISTS idx_conv_logs_nickname ON conversation_logs(nickname);
 CREATE INDEX IF NOT EXISTS idx_conv_logs_created ON conversation_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_conv_logs_intent ON conversation_logs(intent);
+"""
+
+
+# 브라우저 세션 — 요청 경로에서 닉네임을 걷어내기 위한 신원 저장소.
+# 서버가 토큰을 닉네임으로 풀어 주므로 클라이언트는 자기 것만 다루게 된다.
+#
+# 원문 토큰은 저장하지 않고 sha256만 둔다. 백업이나 덤프가 그대로 신원이 되지
+# 않도록 하기 위해서다.
+SESSIONS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash CHAR(64) PRIMARY KEY,
+    nickname   VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    last_seen  TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_nickname ON sessions(nickname);
 """
 
 

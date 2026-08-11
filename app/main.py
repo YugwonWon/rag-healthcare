@@ -134,6 +134,7 @@ async def lifespan(app: FastAPI):
     # 연구·분석용 대화 로그 테이블 보장 (idempotent)
     await store.ensure_analytics_schema()
     await store.ensure_profile_consent_column()
+    await store.ensure_sessions_schema()
     
     # pgvector에 문서가 0개이면 healthcare_docs 자동 로드
     try:
@@ -292,20 +293,11 @@ app.add_middleware(
 
 # 클라이언트 API 키 게이트 — CLIENT_API_KEY 설정 시 모든 요청 검증.
 # /health 는 워치독·Render 헬스체크를 위해 항상 통과.
-# /doctor, /ws/voice-chat, /profile, /admin도 면제 — 신규 저지연 프론트(/doctor)는
-# 브라우저가 백엔드를 직접 호출하므로(same-origin) CLIENT_API_KEY를 JS에 노출할
-# 수 없다. /profile·/admin은 /doctor의 프로필·관리자 탭이 직접 fetch하는
-# 엔드포인트라 같이 면제한다 — /admin/*은 별도의 진짜 비밀(X-Admin-Password,
-# require_admin_password)로 보호되므로 이 약한 게이트를 빼도 보안이 약해지지
-# 않는다. /profile은 기존에도 닉네임만 알면 누구나 읽고 쓸 수 있던 엔드포인트라
-# (Gradio도 별도 인증 없이 호출) 위협 모델이 바뀌지 않는다. 같은 공개 터널 URL은
-# 이미 누구나 접근 가능하고 이 키는 "봇 차단" 수준의 약한 게이트라 새 경로만
-# 면제한다 — /chat·/voice-chat 등 기존 경로의 게이트는 그대로 유지되어 기존
-# Gradio 트래픽 보호에는 영향 없음.
-# (참고: 정상적인 WS 업그레이드는 scope type이 websocket이라 이 HTTP 미들웨어를
-# 안 타지만, 중간 프록시가 Upgrade 헤더를 빼먹으면 일반 HTTP로 떨어져 이 게이트에
-# 걸릴 수 있다 — /ws도 명시해 방어적으로 막는다.)
-_GATE_EXEMPT_PREFIXES = ("/doctor", "/ws", "/profile", "/admin")
+# 이 키는 서버끼리 부르는 경로에만 쓴다. 브라우저에서 직접 부르는 경로는 JS에
+# 키를 실을 수 없으므로 여기서 빼고, 각 핸들러가 자기 방식으로 요청자를 확인한다.
+# (정상적인 WS 업그레이드는 이 HTTP 미들웨어를 타지 않지만, 중간 프록시가 Upgrade
+#  헤더를 빼먹으면 일반 HTTP로 떨어질 수 있어 /ws도 명시해 둔다.)
+_GATE_EXEMPT_PREFIXES = ("/doctor", "/ws", "/session", "/admin")
 
 
 @app.middleware("http")
@@ -611,7 +603,7 @@ def _write_bytes_to_tempfile(data: bytes, suffix: str = ".wav") -> str:
 
 
 @app.websocket("/ws/voice-chat")
-async def ws_voice_chat(websocket: WebSocket, nickname: str):
+async def ws_voice_chat(websocket: WebSocket, token: str = "", nickname: str = ""):
     """저지연 음성/텍스트 대화 WebSocket.
 
     신규 same-origin 프론트(`/doctor`) 전용 경로 — 브라우저가 백엔드에 직접 연결해
@@ -629,6 +621,19 @@ async def ws_voice_chat(websocket: WebSocket, nickname: str):
       - {"type": "error", "detail": "..."}
     """
     await websocket.accept()
+
+    # 신원은 토큰에서만 얻는다. nickname 인자는 게이트를 끄고 돌리는 개발 환경
+    # 전용이며, 운영 설정에서는 통하지 않는다.
+    resolved = await get_store().resolve_session(token) if token else None
+    if not resolved:
+        if settings.CLIENT_API_KEY or not nickname:
+            await websocket.send_json({
+                "type": "error", "detail": "세션이 만료되었습니다. 다시 시작해 주세요."})
+            await websocket.close(code=1008)
+            return
+        resolved = nickname                      # 개발 환경 폴백
+    nickname = resolved
+
     if not settings.VOICE_ENABLED:
         await websocket.send_json({"type": "error", "detail": "음성 기능이 비활성화되어 있습니다."})
         await websocket.close()
@@ -789,6 +794,67 @@ async def save_profile(request: PatientProfileRequest):
         raise HTTPException(status_code=500, detail=f"프로필 저장 중 오류: {str(e)}")
 
 
+
+# ==========================================
+# 브라우저 세션 — 닉네임을 경로에서 걷어내기 위한 최소 신원
+# ==========================================
+
+class SessionRequest(BaseModel):
+    """세션 발급 요청 — 시작 화면에서 적은 닉네임."""
+    nickname: str
+
+
+_session_header = APIKeyHeader(name="X-Session-Token", auto_error=False)
+
+
+async def require_session(token: str = Security(_session_header)) -> str:
+    """세션 토큰을 닉네임으로 푼다. 실패하면 401.
+
+    이 의존성을 쓰는 엔드포인트는 경로나 본문에서 닉네임을 받지 않는다. 받는
+    순간 "남의 닉네임을 적으면 남의 자료가 나오는" 문제가 되돌아온다."""
+    nickname = await get_store().resolve_session(token or "")
+    if not nickname:
+        raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 시작해 주세요.")
+    return nickname
+
+
+@app.post("/session")
+async def create_session(request: SessionRequest):
+    """닉네임에 묶인 세션 토큰을 발급한다.
+
+    발급받은 토큰이 이후 요청의 신원이 된다. 기기가 토큰을 보관하므로 다음
+    방문부터는 닉네임을 다시 적지 않아도 된다.
+
+    기기 점유와 보호자 확인 코드는 다음 단계로 남긴다."""
+    nickname = (request.nickname or "").strip()
+    if not nickname:
+        raise HTTPException(status_code=400, detail="닉네임이 필요합니다.")
+    token = await get_store().create_session(nickname)
+    if not token:
+        raise HTTPException(status_code=503, detail="세션을 발급할 수 없습니다.")
+    logger.info(f"🔑 세션 발급 | nickname={nickname}")
+    return {"token": token, "nickname": nickname}
+
+
+@app.get("/profile/me")
+async def get_my_profile(nickname: str = Depends(require_session)):
+    """자기 프로필 조회 — 토큰이 가리키는 닉네임의 것만 준다."""
+    profile = await get_store().get_profile(nickname)
+    if not profile:
+        raise HTTPException(status_code=404, detail="프로필이 아직 없습니다.")
+    return {"profile": profile, "store": "postgresql"}
+
+
+@app.post("/profile/me")
+async def save_my_profile(
+    request: PatientProfileRequest,
+    nickname: str = Depends(require_session),
+):
+    """자기 프로필 저장 — 본문의 nickname은 무시하고 토큰의 닉네임을 쓴다."""
+    request.nickname = nickname
+    return await save_profile(request)
+
+
 @app.get("/profile/{nickname}")
 async def get_profile(nickname: str):
     """
@@ -801,7 +867,6 @@ async def get_profile(nickname: str):
         raise HTTPException(status_code=404, detail=f"{nickname}님의 프로필을 찾을 수 없습니다.")
     
     return {"profile": profile, "store": "postgresql"}
-
 
 @app.get("/history/{nickname}")
 async def get_conversation_history(

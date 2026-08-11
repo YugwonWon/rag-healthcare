@@ -45,6 +45,8 @@ let adminPassword = ''; // 로그인 성공 시 보관해 매 요청마다 재�
 let ws = null;
 let wsRetryDelay = 1000; // WS 자동 재연결 백오프(ms)
 let nickname = '';
+// 서버가 발급한 세션 토큰. 이 값이 신원이며, 요청 경로에는 닉네임을 싣지 않는다.
+let sessionToken = localStorage.getItem('onharu_session') || '';
 let vad = null;
 let vadLoaded = false;
 let active = false;
@@ -318,7 +320,7 @@ function encodeWAV(samples, sampleRate) {
 
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws/voice-chat?nickname=${encodeURIComponent(nickname)}`);
+  ws = new WebSocket(`${proto}://${location.host}/ws/voice-chat?token=${encodeURIComponent(sessionToken)}`);
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => {
@@ -618,7 +620,7 @@ function applyConsentGate() {
 
 async function loadProfile() {
   try {
-    const resp = await fetch(`/profile/${encodeURIComponent(nickname)}`);
+    const resp = await fetch('/profile/me', { headers: authHeaders() });
     if (resp.status === 404) { applyConsentGate(); return; } // 신규 사용자 — 빈 폼 유지
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     const data = await resp.json();
@@ -648,9 +650,9 @@ async function saveProfile() {
     notes: consent ? (profileNotesInput.value.trim() || null) : null,
   };
   try {
-    const resp = await fetch('/profile', {
+    const resp = await fetch('/profile/me', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body),
     });
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -760,17 +762,44 @@ async function adminDownloadCsv() {
   }
 }
 
-function startChat() {
+function authHeaders() {
+  return sessionToken ? { 'X-Session-Token': sessionToken } : {};
+}
+
+// 시작 화면의 닉네임을 서버에 넘겨 토큰을 받는다. 토큰은 기기에 남으므로
+// 다음 방문부터는 닉네임을 다시 적지 않아도 된다.
+async function openSession(name) {
+  const resp = await fetch('/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nickname: name }),
+  });
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const data = await resp.json();
+  sessionToken = data.token;
+  localStorage.setItem('onharu_session', sessionToken);
+  localStorage.setItem('onharu_nickname', data.nickname);
+  return data.nickname;
+}
+
+async function startChat() {
   nickname = nicknameInput.value.trim();
   if (!nickname) {
     alert('닉네임을 입력해 주세요.');
     return;
   }
+  // 반드시 await보다 먼저. 시작 버튼 탭(제스처)에서 iOS 오디오 잠금을 풀어두는데,
+  // 이 호출이 await 뒤로 밀리면 제스처의 동기 구간을 벗어나 iOS가 다시 막는다.
+  // 텍스트로만 대화해도 TTS는 비동기로 도착하므로 여기서 풀어야 한다.
+  unlockAudio();
+  try {
+    nickname = await openSession(nickname);
+  } catch (e) {
+    alert('연결에 실패했어요. 잠시 후 다시 시도해 주세요.');
+    return;
+  }
   startScreen.style.display = 'none';
   chatScreen.style.display = 'flex';
-  // 시작 버튼 탭(제스처)에서 iOS 오디오 잠금을 미리 풀어둔다 — 텍스트로만 대화해도
-  // TTS가 비동기로 도착하므로, 여기서 안 풀면 모바일에서 소리가 차단된다.
-  unlockAudio();
   ensureAudioContext();
   connectWS();
 }
