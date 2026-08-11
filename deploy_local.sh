@@ -45,6 +45,12 @@ fi
 OLLAMA_MODEL="${OLLAMA_MODEL:-kanana-counseling}"
 API_PORT="${API_PORT:-8000}"
 
+# 임베딩 모델 캐시는 저장소 안에 둔다. 홈의 ~/.cache/huggingface는 macOS 권한
+# (전체 디스크 접근)에 걸려 읽지 못하는 경우가 있고, 그때 서버는 모델을 새로
+# 받으려다 기동 단계에서 죽는다. 이미 떠 있던 프로세스가 포트를 잡고 있으면
+# 재시작이 성공한 것처럼 보여 원인을 찾기 어렵다.
+export HF_HOME="${HF_HOME:-$SCRIPT_DIR/.hf_cache}"
+
 # ── 함수 정의 ──
 
 status_check() {

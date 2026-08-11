@@ -299,12 +299,18 @@ app.add_middleware(
 #  헤더를 빼먹으면 일반 HTTP로 떨어질 수 있어 /ws도 명시해 둔다.)
 _GATE_EXEMPT_PREFIXES = ("/doctor", "/ws", "/session", "/admin")
 
+# 아래는 경로가 정확히 일치할 때만 면제한다. 접두어로 두면 "/profile/me"가
+# "/profile/melon" 같은 닉네임까지 함께 열어 준다.
+_GATE_EXEMPT_PATHS = frozenset({"/profile/me"})
+
 
 @app.middleware("http")
 async def client_api_key_gate(request: Request, call_next):
     if settings.CLIENT_API_KEY:
         path = request.url.path
-        if path not in ("/health", "/") and not path.startswith(_GATE_EXEMPT_PREFIXES):
+        if (path not in ("/health", "/")
+                and path not in _GATE_EXEMPT_PATHS
+                and not path.startswith(_GATE_EXEMPT_PREFIXES)):
             key = request.headers.get("X-API-Key", "")
             if key != settings.CLIENT_API_KEY:
                 from fastapi.responses import JSONResponse
