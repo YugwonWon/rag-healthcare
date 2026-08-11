@@ -8,7 +8,7 @@
 #   2. kanana-counseling 모델 등록 (ollama list로 확인)
 #   3. .env.local 파일 설정 (Cloud SQL 접속 정보)
 #   4. Cloud SQL Auth Proxy 설치 (선택: 보안 연결)
-#   5. ngrok 설치 + authtoken 등록 (brew install ngrok)
+#   5. Tailscale Funnel 켜기 (tailscale funnel --bg 8000)
 #
 # 사용법:
 #   ./deploy_local.sh              # 전체 시작
@@ -72,12 +72,12 @@ status_check() {
         echo -e "  FastAPI:   ${RED}○ 중지${NC}"
     fi
 
-    # ngrok Tunnel
-    if pgrep -f "ngrok" > /dev/null 2>&1; then
-        NGROK_URL=$(curl -s http://localhost:4040/api/tunnels 2>/dev/null | python3 -c "import sys,json;t=json.load(sys.stdin).get('tunnels',[]);print(t[0]['public_url'] if t else '?')" 2>/dev/null || echo "?")
-        echo -e "  ngrok:     ${GREEN}● 실행 중${NC} (${NGROK_URL})"
+    # 공개 터널 (Tailscale Funnel)
+    if command -v tailscale &> /dev/null && tailscale funnel status 2>/dev/null | grep -q "127.0.0.1:${API_PORT}"; then
+        TS_URL=$(tailscale funnel status 2>/dev/null | grep -oE 'https://[A-Za-z0-9.-]+\.ts\.net' | head -1)
+        echo -e "  터널:      ${GREEN}● 동작 중${NC} (${TS_URL:-?})"
     else
-        echo -e "  ngrok:     ${RED}○ 중지${NC} (HuggingFace 연결 불가)"
+        echo -e "  터널:      ${RED}○ 없음${NC} (외부 접근 불가)"
     fi
 
     # Cloud SQL Proxy
@@ -100,13 +100,6 @@ stop_all() {
     fi
     # uvicorn 프로세스 정리
     pkill -f "uvicorn app.main:app" 2>/dev/null || true
-
-    # ngrok
-    if [ -f "$PID_DIR/ngrok.pid" ]; then
-        kill "$(cat "$PID_DIR/ngrok.pid")" 2>/dev/null && echo "  ngrok 중지됨" || true
-        rm -f "$PID_DIR/ngrok.pid"
-    fi
-    pkill -f "ngrok" 2>/dev/null || true
 
     # Cloud SQL Proxy
     if [ -f "$PID_DIR/sqlproxy.pid" ]; then
@@ -220,23 +213,22 @@ start_all() {
         sleep 1
     done
 
-    # ── 4. ngrok Tunnel ──
-    echo -e "\n${YELLOW}[4/4] ngrok Tunnel...${NC}"
-    # 도메인은 .env(.local)에서만 받는다. 공개 터널은 Tailscale Funnel로 옮겼으므로
-    # NGROK_DOMAIN이 없는 것이 정상이며, 그때는 이 단계를 건너뛴다.
-    if [ -z "${NGROK_DOMAIN:-}" ]; then
-        echo -e "  ${YELLOW}⏭  NGROK_DOMAIN 미설정 — 건너뜁니다(공개 터널은 Tailscale Funnel).${NC}"
-    elif command -v ngrok &> /dev/null; then
-        pkill -f "ngrok" 2>/dev/null || true
-        sleep 1
-        nohup ngrok http "$API_PORT" --domain "$NGROK_DOMAIN" \
-            > "$LOG_DIR/ngrok.log" 2>&1 &
-        echo $! > "$PID_DIR/ngrok.pid"
-        sleep 3
-        echo -e "  ${GREEN}✅ ngrok 시작됨${NC}"
-        echo -e "  🔗 공개 URL: https://${NGROK_DOMAIN}"
+    # ── 4. 공개 터널 (Tailscale Funnel) ──
+    # 여기서 터널을 새로 켜지는 않는다. Funnel은 호스트에 상주하며 재부팅 뒤에도
+    # 스스로 복원되므로 배포 때 할 일은 확인뿐이다.
+    echo -e "\n${YELLOW}[4/4] 공개 터널 확인...${NC}"
+    PUBLIC_URL=""
+    if command -v tailscale &> /dev/null; then
+        FUNNEL_STATUS="$(tailscale funnel status 2>/dev/null || true)"
+        if echo "$FUNNEL_STATUS" | grep -q "127.0.0.1:${API_PORT}"; then
+            PUBLIC_URL="$(echo "$FUNNEL_STATUS" | grep -oE 'https://[A-Za-z0-9.-]+\.ts\.net' | head -1)"
+            echo -e "  ${GREEN}✅ Funnel 동작 중${NC}"
+        else
+            echo -e "  ${YELLOW}⚠️ Funnel이 포트 ${API_PORT} 를 서빙하고 있지 않습니다.${NC}"
+            echo -e "     켜기: tailscale funnel --bg ${API_PORT}"
+        fi
     else
-        echo -e "  ${YELLOW}⚠️ ngrok 미설치 (brew install ngrok)${NC}"
+        echo -e "  ${YELLOW}⚠️ tailscale 미설치 — 로컬에서만 접근됩니다.${NC}"
     fi
 
     # ── 완료 ──
@@ -245,7 +237,7 @@ start_all() {
     echo -e "${GREEN}═══════════════════════════════════════${NC}"
     echo ""
     echo "  로컬 API:  http://localhost:${API_PORT}"
-    echo "  공개 URL:  https://${NGROK_DOMAIN}"
+    [ -n "$PUBLIC_URL" ] && echo "  공개 URL:  $PUBLIC_URL"
     echo "  Swagger:   http://localhost:${API_PORT}/docs"
     echo "  헬스체크:  http://localhost:${API_PORT}/health"
     echo ""
