@@ -1,0 +1,32 @@
+# 요인설계 — Kanana 2.1B × 상위 16개 레이어 LoRA
+#
+# gemma4_e2b_lora_config.yaml과 num_layers를 제외한 모든 하이퍼파라미터를 동일하게
+# 맞춘다. 모델 계열(Llama 기반 Kanana vs Gemma)만 다르고 나머지가 같아야
+# "레이어 제한 효과가 모델 계열을 넘어 재현되는가"를 물을 수 있다.
+#
+# 레이어 비율: Kanana 32층 중 16 = 50.0% / Gemma-4 E2B 35층 중 16 = 45.7%.
+# 절대 개수를 맞추는 쪽을 택했고 비율 차이는 4pp 수준이라 논문에 함께 보고한다.
+model: ./finetuning/models_mlx/kanana-nano-2.1b-instruct-4bit
+train: true
+data: ./finetuning/data_gemma4/mlx
+
+fine_tune_type: lora
+num_layers: 16
+lora_parameters:
+  rank: 8
+  dropout: 0.15
+  scale: 16.0
+
+batch_size: 2
+grad_accumulation_steps: 4
+iters: 90
+learning_rate: 1.0e-5
+max_seq_length: 1024
+
+steps_per_report: 5
+steps_per_eval: 15
+val_batches: -1
+save_every: 15
+
+adapter_path: ./finetuning/output/kanana-top16-lora
+seed: 42
