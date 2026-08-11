@@ -892,11 +892,23 @@ async def get_stats():
 # 관리자 — 대화 기록 CSV 다운로드 (교수/연구자용)
 # ==========================================
 
+# 이 CSV를 받는 쪽은 임상 연구자라 영문 필드명이 그대로 헤더에 나오면 읽기 어렵다.
+# 내부 키는 코드가 쓰는 그대로 두고 헤더 행만 한국어로 바꾼다.
+_CSV_HEADER_KO = {
+    "created_at_kst": "날짜시간", "id": "번호", "nickname": "별명",
+    "role": "화자", "content": "내용",
+    "user_message": "이용자 발화", "ai_message": "챗봇 응답",
+    "intent": "의도", "intent_confidence": "의도 신뢰도", "risk_level": "위험도",
+    "detected_symptoms": "감지 증상", "risk_categories": "위험 범주",
+    "repeated_question": "반복 질문", "topic_drifted": "주제 이탈",
+}
+
+
 def _rows_to_csv(rows: list[dict], fieldnames: list[str]) -> str:
-    """행 목록을 CSV 문자열로 직렬화한다."""
+    """행 목록을 CSV 문자열로 직렬화한다(헤더는 한국어 표기)."""
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
-    writer.writeheader()
+    writer.writerow({f: _CSV_HEADER_KO.get(f, f) for f in fieldnames})
     writer.writerows(rows)
     return buf.getvalue()
 

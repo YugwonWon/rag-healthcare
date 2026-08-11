@@ -363,8 +363,10 @@ class LangChainDataStore:
 
     # CSV 컬럼 순서 (엔드포인트·스크립트가 공유)
     CHAT_HISTORY_FIELDS = ["id", "nickname", "role", "content"]
+    # 날짜를 맨 앞에 둔다 — 이 표를 받는 쪽은 시간순으로 훑는 연구자이고,
+    # 엑셀에서 첫 열이 날짜여야 정렬·필터가 바로 걸린다.
     CONVERSATION_LOG_FIELDS = [
-        "id", "nickname", "created_at_kst", "intent", "intent_confidence",
+        "created_at_kst", "id", "nickname", "intent", "intent_confidence",
         "risk_level", "detected_symptoms", "risk_categories",
         "repeated_question", "topic_drifted", "user_message", "ai_message",
     ]

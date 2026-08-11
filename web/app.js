@@ -663,7 +663,8 @@ async function saveProfile() {
 // ── 관리자 탭 ──
 function getAdminSource() {
   const checked = document.querySelector('input[name="admin-source"]:checked');
-  return checked ? checked.value : 'history';
+  // 기본값은 logs — history(chat_history)에는 타임스탬프 컬럼 자체가 없다.
+  return checked ? checked.value : 'logs';
 }
 
 function escapeHtml(s) {
