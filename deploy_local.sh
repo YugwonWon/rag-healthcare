@@ -186,7 +186,19 @@ start_all() {
 
     # 기존 프로세스 정리
     pkill -f "uvicorn app.main:app" 2>/dev/null || true
+    lsof -ti:"$API_PORT" 2>/dev/null | xargs kill -9 2>/dev/null || true
     sleep 1
+
+    # 포트가 여전히 잡혀 있으면 여기서 멈춘다. 그대로 진행하면 새 프로세스는
+    # 바인드에 실패해 죽는데, 헬스체크는 살아 있는 옛 프로세스에 응답해 배포가
+    # 성공한 것처럼 보인다. 옛 코드가 계속 돌고 있는 줄 모르게 되는 함정이다.
+    if lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+        echo -e "  ${RED}✗ 포트 $API_PORT 가 이미 사용 중이라 중단합니다.${NC}"
+        lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN 2>/dev/null | sed 's/^/    /'
+        echo -e "  ${YELLOW}해당 프로세스를 종료한 뒤 다시 실행하세요:${NC}"
+        echo -e "    kill -9 \$(lsof -ti:$API_PORT)"
+        exit 1
+    fi
 
     # 서버 시작 (백그라운드)
     nohup uvicorn app.main:app \
