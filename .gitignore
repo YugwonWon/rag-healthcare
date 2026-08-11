@@ -243,3 +243,10 @@ finetuning/models_mlx/
 
 # macOS 파인더 부산물
 .DS_Store
+
+# 이 기기에서만 쓰는 것들 — 공개 저장소에 들어갈 내용이 아니다.
+#   docs/local/  개인 배포 메모(집 장비 사양·전기료·개인 계정 설정 등)
+#   .claude/     에디터 도구 설정. 절대경로가 박혀 있어 다른 기기에서 무의미하다.
+# 원고와 심사 자료는 docs/paper에서 이미 같은 이유로 제외하고 있다.
+docs/local/
+.claude/
