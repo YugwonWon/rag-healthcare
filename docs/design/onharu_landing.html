@@ -1,0 +1,644 @@
+<title>온하루 — 시작 화면 시안</title>
+
+<style>
+/* ═══════════════════════════════════════════════════════════
+   덱(문서) 토큰 — 라이트 기본값. 색은 시안이 갖고 덱은 비켜선다.
+   ═══════════════════════════════════════════════════════════ */
+:root {
+  --bg:        #f6f7f9;
+  --bg-2:      #ffffff;
+  --ink:       #16181c;
+  --ink-2:     #454b55;
+  --muted:     #767d89;
+  --line:      #dfe3e9;
+  --line-soft: #eaedf1;
+  --mark:      #2f6f5e;      /* 덱의 유일한 강조 — 시안 색과 겹치지 않는 청록 */
+  --mark-soft: #e6f0ed;
+  --warn-bg:   #fdf3e7;
+  --warn-line: #e8c9a0;
+  --warn-ink:  #7a4f16;
+  --shadow:    0 1px 2px rgba(22,24,28,.05), 0 8px 24px rgba(22,24,28,.06);
+  --shadow-lg: 0 2px 4px rgba(22,24,28,.06), 0 18px 48px rgba(22,24,28,.10);
+
+  --sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+          "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:        #101215;
+    --bg-2:      #191c21;
+    --ink:       #eef1f5;
+    --ink-2:     #b3bac4;
+    --muted:     #838b96;
+    --line:      #2c313a;
+    --line-soft: #23272e;
+    --mark:      #6fc7ad;
+    --mark-soft: #16302a;
+    --warn-bg:   #2a2113;
+    --warn-line: #5c4520;
+    --warn-ink:  #e3bb7d;
+    --shadow:    0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    --shadow-lg: 0 2px 4px rgba(0,0,0,.45), 0 18px 48px rgba(0,0,0,.5);
+  }
+}
+:root[data-theme="dark"] {
+  --bg:        #101215;
+  --bg-2:      #191c21;
+  --ink:       #eef1f5;
+  --ink-2:     #b3bac4;
+  --muted:     #838b96;
+  --line:      #2c313a;
+  --line-soft: #23272e;
+  --mark:      #6fc7ad;
+  --mark-soft: #16302a;
+  --warn-bg:   #2a2113;
+  --warn-line: #5c4520;
+  --warn-ink:  #e3bb7d;
+  --shadow:    0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  --shadow-lg: 0 2px 4px rgba(0,0,0,.45), 0 18px 48px rgba(0,0,0,.5);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+
+.deck-wrap { max-width: 1080px; margin: 0 auto; padding: 56px 24px 96px; }
+@media (max-width: 640px) { .deck-wrap { padding: 32px 16px 64px; } }
+
+/* ── 덱 타이포 ────────────────────────────────────────────── */
+.deck-eyebrow {
+  font-size: 12px; font-weight: 700; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--mark); margin: 0 0 10px;
+}
+.deck-h1 {
+  font-size: clamp(30px, 5vw, 46px); font-weight: 800; letter-spacing: -.03em;
+  line-height: 1.15; margin: 0 0 14px; text-wrap: balance;
+}
+.deck-lede { font-size: clamp(16px, 2vw, 18px); color: var(--ink-2); margin: 0; max-width: 62ch; }
+
+.deck-sec { margin-top: 72px; }
+.deck-h2 {
+  font-size: clamp(21px, 3vw, 27px); font-weight: 750; letter-spacing: -.02em;
+  margin: 0 0 6px; text-wrap: balance;
+}
+.deck-sub { color: var(--muted); font-size: 15px; margin: 0 0 26px; max-width: 62ch; }
+.deck-sec > p { max-width: 62ch; color: var(--ink-2); }
+
+.deck-rule { height: 1px; background: var(--line); border: 0; margin: 0; }
+
+.num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 6px;
+  background: var(--mark-soft); color: var(--mark);
+  font-size: 12px; font-weight: 800; margin-right: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 카피 카드 ────────────────────────────────────────────── */
+.copy-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.copy-card {
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 14px; padding: 24px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.copy-card--pick { border-color: var(--mark); box-shadow: var(--shadow-lg); }
+.copy-tag {
+  align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--line-soft); color: var(--muted);
+}
+.copy-card--pick .copy-tag { background: var(--mark-soft); color: var(--mark); }
+.copy-main { font-size: 24px; font-weight: 800; letter-spacing: -.025em; line-height: 1.3; margin: 0; }
+.copy-sub  { font-size: 15px; font-weight: 600; color: var(--ink-2); margin: 0; line-height: 1.55; }
+.copy-note { font-size: 13.5px; color: var(--muted); margin: 0; line-height: 1.65; }
+.copy-note b { color: var(--ink-2); font-weight: 650; }
+
+/* ═══════════════════════════════════════════════════════════
+   목업 — 실제 렌더. .ph- 접두사로 덱과 격리한다.
+   팔레트는 [data-scheme]로 갈아끼우고 컴포넌트는 토큰만 읽는다.
+   ═══════════════════════════════════════════════════════════ */
+.mock-row {
+  display: grid; gap: 28px;
+  grid-template-columns: repeat(auto-fit, minmax(268px, 1fr));
+  align-items: start;
+}
+.mock-cell { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mock-label { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mock-name { font-size: 17px; font-weight: 750; letter-spacing: -.02em; }
+.mock-kicker { font-size: 12.5px; color: var(--muted); }
+.mock-desc { font-size: 13.5px; color: var(--ink-2); margin: 0; line-height: 1.6; }
+.mock-desc + .mock-desc { margin-top: -6px; }
+
+/* 기기 프레임 */
+.ph-frame {
+  width: 100%; max-width: 300px; margin: 0 auto;
+  border-radius: 30px; padding: 9px;
+  background: linear-gradient(160deg, #d3d8df, #aeb5c0);
+  box-shadow: var(--shadow-lg);
+}
+:root[data-theme="dark"] .ph-frame,
+:root:not([data-theme="light"]) .ph-frame { background: linear-gradient(160deg, #3b424c, #23272e); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .ph-frame { background: linear-gradient(160deg, #d3d8df, #aeb5c0); }
+}
+
+.ph {
+  --ph-ink:    #23201d;
+  --ph-muted:  #7c7168;
+  --ph-bg:     #ffffff;
+  --ph-card:   #ffffff;
+  --ph-line:   #e8e3dc;
+  --ph-accent: #d9743f;
+  --ph-on-acc: #ffffff;
+
+  border-radius: 22px; overflow: hidden;
+  background: var(--ph-bg); color: var(--ph-ink);
+  aspect-ratio: 300 / 620;
+  display: flex; flex-direction: column;
+  position: relative;
+  font-size: 14px;
+}
+
+/* ── 시안 A · 해든 ── 아침 햇살. 온(溫)을 빛으로 읽는다. */
+.ph[data-scheme="dawn"] {
+  --ph-ink:    #2b2018;
+  --ph-muted:  #8a7466;
+  --ph-bg:     #fff9f2;
+  --ph-card:   #ffffff;
+  --ph-line:   #f0e2d3;
+  --ph-accent: #d9642f;
+  --ph-on-acc: #fffaf5;
+}
+/* ── 시안 B · 하루결 ── 새벽에서 저녁까지, 하루를 띠로. */
+.ph[data-scheme="band"] {
+  --ph-ink:    #1c2430;
+  --ph-muted:  #6b7c8f;
+  --ph-bg:     #f7fafc;
+  --ph-card:   #ffffff;
+  --ph-line:   #dee7ef;
+  --ph-accent: #2f6f8f;
+  --ph-on-acc: #f7fbfd;
+}
+/* ── 시안 C · 또렷 ── 장식을 걷고 대비와 크기만 남긴다. */
+.ph[data-scheme="plain"] {
+  --ph-ink:    #14120f;
+  --ph-muted:  #5d5750;
+  --ph-bg:     #fdfcfa;
+  --ph-card:   #ffffff;
+  --ph-line:   #d8d2ca;
+  --ph-accent: #9c3d10;
+  --ph-on-acc: #ffffff;
+}
+
+.ph-art { position: relative; flex: 0 0 auto; }
+.ph-art svg { display: block; width: 100%; height: auto; }
+
+.ph-body {
+  flex: 1; display: flex; flex-direction: column;
+  padding: 0 22px 26px; gap: 12px; justify-content: flex-end;
+}
+.ph-wordmark {
+  font-size: 34px; font-weight: 800; letter-spacing: -.035em;
+  line-height: 1; margin: 0; color: var(--ph-ink);
+}
+.ph-tag { font-size: 15px; font-weight: 700; color: var(--ph-accent); margin: 0; letter-spacing: -.01em; }
+.ph-lede { font-size: 13px; line-height: 1.6; color: var(--ph-muted); margin: 0; }
+.ph-field {
+  width: 100%; padding: 13px 14px; font: inherit; font-size: 14px;
+  border: 1.5px solid var(--ph-line); border-radius: 12px;
+  background: var(--ph-card); color: var(--ph-ink);
+}
+.ph-field::placeholder { color: var(--ph-muted); opacity: .8; }
+.ph-btn {
+  width: 100%; padding: 15px; font: inherit; font-size: 16px; font-weight: 750;
+  border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--ph-accent); color: var(--ph-on-acc);
+  letter-spacing: -.01em;
+}
+.ph-foot {
+  font-size: 11px; color: var(--ph-muted); margin: 2px 0 0; text-align: center; line-height: 1.5;
+}
+
+/* 시안 C — 크게, 또렷하게 */
+.ph[data-scheme="plain"] .ph-wordmark { font-size: 40px; }
+.ph[data-scheme="plain"] .ph-tag      { font-size: 17px; }
+.ph[data-scheme="plain"] .ph-lede     { font-size: 15px; color: var(--ph-ink); }
+.ph[data-scheme="plain"] .ph-field    { padding: 17px 15px; font-size: 16px; border-width: 2px; }
+.ph[data-scheme="plain"] .ph-btn      { padding: 19px; font-size: 19px; }
+.ph[data-scheme="plain"] .ph-body     { gap: 14px; }
+
+/* ── 반응형 데모: 데스크톱 2단 ────────────────────────────── */
+.wide-demo {
+  border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  box-shadow: var(--shadow); background: var(--bg-2);
+}
+.wide-bar {
+  display: flex; align-items: center; gap: 7px;
+  padding: 10px 14px; background: var(--line-soft); border-bottom: 1px solid var(--line);
+}
+.wide-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.wide-url {
+  margin-left: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+}
+.wide-stage { background: #fff9f2; padding: 40px 32px; }
+.wide-inner {
+  max-width: 900px; margin: 0 auto;
+  display: grid; gap: 40px; align-items: center;
+  grid-template-columns: 1.15fr .85fr;
+}
+@media (max-width: 720px) { .wide-inner { grid-template-columns: 1fr; gap: 28px; } .wide-stage { padding: 28px 20px; } }
+
+.wide-copy { color: #2b2018; min-width: 0; }
+.wide-mark { font-size: clamp(38px, 6vw, 60px); font-weight: 800; letter-spacing: -.04em; line-height: 1; margin: 0 0 14px; }
+.wide-tag  { font-size: clamp(17px, 2.4vw, 22px); font-weight: 700; color: #d9642f; margin: 0 0 16px; letter-spacing: -.015em; }
+.wide-lede { font-size: 15px; line-height: 1.75; color: #6f5c4e; margin: 0; max-width: 42ch; }
+.wide-card {
+  background: #fff; border: 1px solid #f0e2d3; border-radius: 18px;
+  padding: 26px; display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 2px 4px rgba(120,80,50,.05), 0 18px 40px rgba(120,80,50,.09);
+}
+.wide-card .ph-field { font-size: 15px; padding: 14px; }
+.wide-card .ph-btn { font-size: 17px; }
+.wide-card { --ph-ink:#2b2018; --ph-muted:#8a7466; --ph-card:#fff; --ph-line:#e9dccd;
+             --ph-accent:#d9642f; --ph-on-acc:#fffaf5; }
+
+/* ── 표 ───────────────────────────────────────────────────── */
+.tbl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 460px; }
+th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+th { font-weight: 700; color: var(--ink); background: var(--line-soft); white-space: nowrap; font-size: 13px; }
+tr:last-child td { border-bottom: 0; }
+td b { font-weight: 700; }
+
+/* ── 경고/노트 박스 ───────────────────────────────────────── */
+.note {
+  background: var(--warn-bg); border: 1px solid var(--warn-line);
+  border-radius: 12px; padding: 18px 20px; color: var(--warn-ink);
+  font-size: 14.5px; line-height: 1.7;
+}
+.note b { font-weight: 750; }
+.note p { margin: 0; }
+.note p + p { margin-top: 10px; }
+
+.pick {
+  background: var(--mark-soft); border: 1px solid color-mix(in srgb, var(--mark) 32%, transparent);
+  border-radius: 12px; padding: 18px 20px; font-size: 14.5px; line-height: 1.7;
+}
+.pick b { color: var(--mark); font-weight: 750; }
+.pick p { margin: 0; }
+.pick p + p { margin-top: 10px; }
+
+code {
+  font-family: var(--mono); font-size: .88em;
+  background: var(--line-soft); padding: 2px 6px; border-radius: 5px;
+}
+
+ul.tight { margin: 0; padding-left: 20px; color: var(--ink-2); }
+ul.tight li { margin-bottom: 7px; }
+ul.tight li::marker { color: var(--muted); }
+
+:focus-visible { outline: 2.5px solid var(--mark); outline-offset: 2px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+</style>
+
+<div class="deck-wrap">
+
+  <p class="deck-eyebrow">시작 화면 리디자인 · 시안</p>
+  <h1 class="deck-h1">온하루</h1>
+  <p class="deck-lede">
+    이름이 바뀐 김에 시작 화면을 다시 짰습니다. 카피 3안과 화면 시안 3안,
+    그리고 데스크톱·모바일 유동 레이아웃까지. 쓰는 사람이 인지장애를 지닌 어르신이라
+    "예쁘게"와 "읽힌다" 사이에서 어디에 설지가 이 문서의 실제 쟁점입니다.
+  </p>
+
+  <!-- ═══════ 1. 카피 ═══════ -->
+  <section class="deck-sec">
+    <h2 class="deck-h2"><span class="num">1</span>카피라이트</h2>
+    <p class="deck-sub">
+      이름 <b>온하루</b>는 두 겹으로 읽힙니다 — 순우리말 <b>온</b>(모두·온전한: 온종일, 온마음)과
+      한자 <b>溫</b>(따뜻할 온). 여기에 논문이 실제로 측정한 것을 얹었습니다.
+    </p>
+
+    <div class="copy-grid">
+
+      <article class="copy-card copy-card--pick">
+        <span class="copy-tag">추천 · 1안</span>
+        <p class="copy-main">온종일 곁에 있는 하루</p>
+        <p class="copy-sub">확실하지 않으면 한 번 더 여쭙니다</p>
+        <p class="copy-note">
+          헤드는 이름을 풀고, 서브는 <b>보류 구간</b>을 그대로 옮겼습니다.
+          논문에서 애매한 발화를 판정하지 않고 되묻는 그 동작이,
+          사용자에게는 "함부로 단정하지 않는다"는 약속으로 읽힙니다.
+          마케팅 수사가 아니라 시스템이 실제로 하는 일이라는 게 이 안의 힘입니다.
+        </p>
+      </article>
+
+      <article class="copy-card">
+        <span class="copy-tag">2안 · 신뢰</span>
+        <p class="copy-main">하루를 온전하게</p>
+        <p class="copy-sub">함부로 울리지 않습니다.<br>그러나 놓치지 않습니다.</p>
+        <p class="copy-note">
+          <b>경보 피로</b>와 <b>흘려보냄 0%</b>를 한 문장씩 맡겼습니다.
+          논문의 핵심 절충을 가장 정확히 옮긴 안이고, 보호자에게 가장 세게 꽂힙니다.
+          다만 "울린다"가 어르신 화면의 첫 문장으로는 낯설 수 있어
+          <b>보호자용 소개 페이지</b> 쪽이 제자리로 보입니다.
+        </p>
+      </article>
+
+      <article class="copy-card">
+        <span class="copy-tag">3안 · 속도</span>
+        <p class="copy-main">천천히 여쭙는 하루</p>
+        <p class="copy-sub">어르신의 속도에 맞춥니다</p>
+        <p class="copy-note">
+          현재 인트로에 이미 있는 "이용자들의 속도에 맞게 천천히 답변"을 살린 안입니다.
+          가장 부드럽고 거부감이 없지만, <b>다른 챗봇과 구별되는 지점이 약합니다</b> —
+          느리다는 건 어느 서비스나 할 수 있는 말이라서요.
+        </p>
+      </article>
+    </div>
+
+    <div class="pick" style="margin-top:20px">
+      <p><b>인트로 문구는 줄여야 합니다.</b> 현재 5줄짜리 한 문단인데,
+      인지장애가 있는 어르신은 이걸 끝까지 읽지 않습니다. 시작 화면의 유일한 임무는
+      <b>닉네임을 넣고 버튼을 누르게 하는 것</b>입니다.</p>
+      <p>제안: <b>"인지장애가 있으신 어르신도 편하게 쓰실 수 있습니다.
+      진단이나 처방은 하지 않아요."</b> — 두 문장. 첫 문장은 대상, 둘째 문장은 IRB가 요구하는 고지를 겸합니다.</p>
+    </div>
+  </section>
+
+  <!-- ═══════ 2. 시안 ═══════ -->
+  <section class="deck-sec">
+    <h2 class="deck-h2"><span class="num">2</span>화면 시안 3종</h2>
+    <p class="deck-sub">
+      아래는 그림이 아니라 실제로 렌더된 화면입니다. 색·크기·간격이 그대로 코드로 옮겨집니다.
+    </p>
+
+    <div class="mock-row">
+
+      <!-- ── A · 해든 ── -->
+      <div class="mock-cell">
+        <div class="mock-label">
+          <span class="mock-name">A · 해든</span>
+          <span class="mock-kicker">아침 햇살</span>
+        </div>
+        <div class="ph-frame">
+          <div class="ph" data-scheme="dawn">
+            <div class="ph-art">
+              <svg viewBox="0 0 300 250" role="img" aria-label="지평선 위로 떠오르는 해">
+                <defs>
+                  <linearGradient id="dawnSky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%"   stop-color="#ffd9a8"/>
+                    <stop offset="55%"  stop-color="#ffe9cf"/>
+                    <stop offset="100%" stop-color="#fff9f2"/>
+                  </linearGradient>
+                  <radialGradient id="dawnSun" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%"   stop-color="#ffb765"/>
+                    <stop offset="70%"  stop-color="#f08a3c"/>
+                    <stop offset="100%" stop-color="#e2732c"/>
+                  </radialGradient>
+                  <radialGradient id="dawnGlow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%"   stop-color="#ffb765" stop-opacity=".45"/>
+                    <stop offset="100%" stop-color="#ffb765" stop-opacity="0"/>
+                  </radialGradient>
+                </defs>
+                <rect width="300" height="250" fill="url(#dawnSky)"/>
+                <circle cx="150" cy="150" r="105" fill="url(#dawnGlow)"/>
+                <circle cx="150" cy="150" r="46" fill="url(#dawnSun)"/>
+                <g stroke="#f5a45e" stroke-linecap="round" opacity=".55">
+                  <line x1="46"  y1="182" x2="106" y2="182" stroke-width="3"/>
+                  <line x1="194" y1="182" x2="254" y2="182" stroke-width="3"/>
+                  <line x1="70"  y1="200" x2="230" y2="200" stroke-width="2.5" opacity=".7"/>
+                  <line x1="104" y1="216" x2="196" y2="216" stroke-width="2" opacity=".45"/>
+                </g>
+              </svg>
+            </div>
+            <div class="ph-body">
+              <h3 class="ph-wordmark">온하루</h3>
+              <p class="ph-tag">온종일 곁에 있는 하루</p>
+              <p class="ph-lede">확실하지 않으면 한 번 더 여쭙니다.</p>
+              <input class="ph-field" type="text" placeholder="어떻게 불러드릴까요?" aria-label="닉네임">
+              <button class="ph-btn" type="button">시작하기</button>
+              <p class="ph-foot">진단·처방은 하지 않습니다 · 연구용</p>
+            </div>
+          </div>
+        </div>
+        <p class="mock-desc">
+          <b>온(溫)을 빛으로 읽은 안.</b> 떠오르는 해가 곧 "오늘 하루"이고,
+          현재 앱의 보이스 오브와 형태가 이어집니다.
+        </p>
+        <p class="mock-desc">
+          따뜻한 주황은 남보라보다 고령층 선호도가 높고 배경 대비도 확보하기 쉽습니다.
+          다만 <b>기존 브랜드 컬러를 버리는 결정</b>이라 프론트 두 곳(Spaces·Render)도 함께 손봐야 합니다.
+        </p>
+      </div>
+
+      <!-- ── B · 하루결 ── -->
+      <div class="mock-cell">
+        <div class="mock-label">
+          <span class="mock-name">B · 하루결</span>
+          <span class="mock-kicker">시간의 띠</span>
+        </div>
+        <div class="ph-frame">
+          <div class="ph" data-scheme="band">
+            <div class="ph-art">
+              <svg viewBox="0 0 300 250" role="img" aria-label="새벽에서 저녁으로 이어지는 하루의 띠">
+                <defs>
+                  <linearGradient id="bandDay" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%"   stop-color="#39557a"/>
+                    <stop offset="26%"  stop-color="#7e9ec4"/>
+                    <stop offset="52%"  stop-color="#cfe3f2"/>
+                    <stop offset="78%"  stop-color="#f0c79b"/>
+                    <stop offset="100%" stop-color="#c97f63"/>
+                  </linearGradient>
+                  <linearGradient id="bandFade" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%"   stop-color="#f7fafc" stop-opacity="0"/>
+                    <stop offset="100%" stop-color="#f7fafc"/>
+                  </linearGradient>
+                </defs>
+                <rect width="300" height="250" fill="#f7fafc"/>
+                <rect x="0" y="52" width="300" height="128" fill="url(#bandDay)"/>
+                <rect x="0" y="120" width="300" height="130" fill="url(#bandFade)"/>
+                <circle cx="150" cy="116" r="27" fill="#f7fafc" opacity=".92"/>
+                <circle cx="150" cy="116" r="27" fill="none" stroke="#2f6f8f" stroke-width="1.5" opacity=".5"/>
+                <circle cx="150" cy="116" r="9"  fill="#2f6f8f" opacity=".8"/>
+                <g fill="#1c2430" opacity=".38" font-size="9.5" font-family="sans-serif">
+                  <text x="16"  y="200">아침</text>
+                  <text x="137" y="200">낮</text>
+                  <text x="258" y="200">저녁</text>
+                </g>
+              </svg>
+            </div>
+            <div class="ph-body">
+              <h3 class="ph-wordmark">온하루</h3>
+              <p class="ph-tag">하루를 온전하게</p>
+              <p class="ph-lede">아침부터 저녁까지, 같은 자리에서 기다립니다.</p>
+              <input class="ph-field" type="text" placeholder="어떻게 불러드릴까요?" aria-label="닉네임">
+              <button class="ph-btn" type="button">시작하기</button>
+              <p class="ph-foot">진단·처방은 하지 않습니다 · 연구용</p>
+            </div>
+          </div>
+        </div>
+        <p class="mock-desc">
+          <b>하루를 가로 띠로 그린 안.</b> 왼쪽이 새벽, 오른쪽이 저녁이고
+          가운데 원이 현재 시각에 따라 이동합니다 — 장식이 아니라 <b>정보</b>가 됩니다.
+        </p>
+        <p class="mock-desc">
+          가장 "디자인된" 느낌이 나고 기존 청색 계열도 살립니다.
+          대신 은유가 한 겹 더 있어서 <b>인지장애 사용자에게는 읽는 부담</b>이 됩니다.
+        </p>
+      </div>
+
+      <!-- ── C · 또렷 ── -->
+      <div class="mock-cell">
+        <div class="mock-label">
+          <span class="mock-name">C · 또렷</span>
+          <span class="mock-kicker">접근성 우선</span>
+        </div>
+        <div class="ph-frame">
+          <div class="ph" data-scheme="plain">
+            <div class="ph-art">
+              <svg viewBox="0 0 300 150" role="img" aria-label="온하루 상징">
+                <defs>
+                  <radialGradient id="plainOrb" cx="38%" cy="34%" r="72%">
+                    <stop offset="0%"   stop-color="#f6b27c"/>
+                    <stop offset="58%"  stop-color="#c95a1e"/>
+                    <stop offset="100%" stop-color="#9c3d10"/>
+                  </radialGradient>
+                </defs>
+                <rect width="300" height="150" fill="#fdfcfa"/>
+                <circle cx="150" cy="82" r="52" fill="url(#plainOrb)"/>
+                <circle cx="150" cy="82" r="52" fill="none" stroke="#9c3d10" stroke-width="2.5" opacity=".28"/>
+                <circle cx="131" cy="63" r="15" fill="#fff" opacity=".3"/>
+              </svg>
+            </div>
+            <div class="ph-body">
+              <h3 class="ph-wordmark">온하루</h3>
+              <p class="ph-tag">천천히 여쭙는 하루</p>
+              <p class="ph-lede">진단이나 처방은 하지 않아요.</p>
+              <input class="ph-field" type="text" placeholder="이름을 적어주세요" aria-label="닉네임">
+              <button class="ph-btn" type="button">시작하기</button>
+            </div>
+          </div>
+        </div>
+        <p class="mock-desc">
+          <b>장식을 걷고 대비와 크기만 남긴 안.</b> 본문 15px, 버튼 19px에 높이 58px,
+          입력창 테두리 2px. 시작 화면에서 읽을 것이 <b>네 줄</b>뿐입니다.
+        </p>
+        <p class="mock-desc">
+          가장 안 예쁘고, <b>실사용자에게는 가장 잘 통할 안</b>입니다.
+          요청하신 "밋밋함"과 정면으로 부딪히는 지점이라 아래에 따로 적었습니다.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════ 3. 반응형 ═══════ -->
+  <section class="deck-sec">
+    <h2 class="deck-h2"><span class="num">3</span>데스크톱에서는 이렇게 벌어집니다</h2>
+    <p class="deck-sub">
+      지금은 <code>max-width: 480px</code>로 고정이라 PC에서 보면 화면 한가운데
+      좁은 기둥 하나만 뜹니다. 720px을 넘으면 좌우 2단으로 벌어지게 했습니다 —
+      <b>브라우저 창을 줄였다 늘려 보세요.</b> 아래 미리보기가 실제로 반응합니다.
+    </p>
+
+    <div class="wide-demo">
+      <div class="wide-bar">
+        <span class="wide-dot"></span><span class="wide-dot"></span><span class="wide-dot"></span>
+        <span class="wide-url">onharu.app/doctor</span>
+      </div>
+      <div class="wide-stage">
+        <div class="wide-inner">
+          <div class="wide-copy">
+            <h3 class="wide-mark">온하루</h3>
+            <p class="wide-tag">온종일 곁에 있는 하루</p>
+            <p class="wide-lede">
+              확실하지 않으면 한 번 더 여쭙니다.
+              인지장애가 있으신 어르신도 편하게 쓰실 수 있어요.
+              진단이나 처방은 하지 않습니다.
+            </p>
+          </div>
+          <div class="wide-card">
+            <input class="ph-field" type="text" placeholder="어떻게 불러드릴까요?" aria-label="닉네임">
+            <button class="ph-btn" type="button">시작하기</button>
+            <p class="ph-foot">연구 참여 안내는 시작 후 프로필 탭에서 보실 수 있습니다</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tbl-scroll" style="margin-top:22px">
+      <table>
+        <thead>
+          <tr><th>폭</th><th>기기</th><th>레이아웃</th><th>본문</th><th>버튼 높이</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>~479px</b></td><td>휴대폰 세로</td><td>1단, 여백 20px</td><td>15px</td><td>56px</td></tr>
+          <tr><td><b>480~719px</b></td><td>큰 폰·태블릿 세로</td><td>1단, 최대 520px 중앙</td><td>16px</td><td>58px</td></tr>
+          <tr><td><b>720px~</b></td><td>태블릿 가로·노트북</td><td><b>2단</b> — 좌 카피 / 우 입력 카드</td><td>16px</td><td>58px</td></tr>
+          <tr><td><b>1100px~</b></td><td>데스크톱</td><td>2단 고정, 최대 1000px 중앙</td><td>17px</td><td>60px</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <ul class="tight" style="margin-top:20px">
+      <li><b>글자는 절대 줄이지 않습니다.</b> 화면이 좁아지면 여백과 이미지를 줄이지 본문 크기는 유지합니다 — 어르신 화면에서 반응형이 흔히 망가지는 지점입니다.</li>
+      <li>입력창과 버튼은 어느 폭에서도 <b>가로 100%</b>. 손이 떨려도 빗나가지 않습니다.</li>
+      <li>일러스트는 <code>aspect-ratio</code>로 비율만 잡아 세로가 짧은 화면에서 먼저 줄어듭니다.</li>
+      <li>대화 화면(<code>#chat-screen</code>)은 지금 구조를 그대로 둡니다. 이번 시안은 <b>시작 화면 한 장</b>입니다.</li>
+    </ul>
+  </section>
+
+  <!-- ═══════ 4. 쟁점 ═══════ -->
+  <section class="deck-sec">
+    <h2 class="deck-h2"><span class="num">4</span>짚고 갈 것 두 가지</h2>
+
+    <div class="note">
+      <p><b>지금 h1은 그라데이션 글자입니다.</b> <code>color: transparent</code>에
+      배경을 비쳐 보이게 한 방식인데, 저시력·백내장이 흔한 사용자층에서 대비가 가장 먼저 무너지는 처리입니다.
+      브랜드명은 <b>단색 진한 글자</b>로 바꾸고, 그라데이션은 배경 일러스트가 맡게 했습니다.</p>
+      <p>덧붙여 남보라 그라데이션 히어로는 지금 가장 흔한 AI 생성 디자인 인상이기도 합니다.
+      세 시안 모두 그 자리에서 비켜서 있습니다.</p>
+    </div>
+
+    <div class="pick" style="margin-top:16px">
+      <p><b>"밋밋하다"와 "읽힌다"는 여기서 충돌합니다.</b>
+      꾸밀수록 화면에 읽을 것이 늘고, 인지장애 사용자에게는 그게 곧 부담입니다.
+      그래서 <b>A(해든)의 그림 + C(또렷)의 글자 크기</b>를 섞은 것이 실제 권고안입니다 —
+      위 데스크톱 미리보기가 그 조합입니다.</p>
+      <p>보여드릴 자리를 나누는 것도 방법입니다. <b>어르신 화면은 C에 가깝게</b> 두고,
+      교수님·심사자·보호자가 보는 <b>소개 페이지에서 A나 B를 마음껏</b> 쓰는 것이죠.
+      실제로 지금 프론트가 셋(자체 <code>/doctor</code>·Spaces·Render)이라 나누기 쉽습니다.</p>
+    </div>
+  </section>
+
+  <!-- ═══════ 5. 다음 ═══════ -->
+  <section class="deck-sec">
+    <h2 class="deck-h2"><span class="num">5</span>고르시면 할 일</h2>
+    <div class="tbl-scroll">
+      <table>
+        <thead><tr><th>파일</th><th>바뀌는 것</th></tr></thead>
+        <tbody>
+          <tr><td><code>web/style.css</code></td><td>토큰 교체(<code>--primary-*</code> → 새 팔레트), 시작 화면 블록, 반응형 분기 3개 추가</td></tr>
+          <tr><td><code>web/index.html</code></td><td>인라인 SVG 일러스트 삽입, 인트로 문단을 두 문장으로 교체</td></tr>
+          <tr><td><code>spaces/app.py</code> · <code>render/app.py</code></td><td>같은 색으로 맞출지 결정 필요 — 안 맞추면 세 프론트가 따로 놉니다</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:18px">
+      <b>A / B / C 중 하나</b>, 그리고 <b>카피 1·2·3안 중 하나</b>만 정해주시면 바로 코드에 넣겠습니다.
+      섞어도 됩니다 — "A 그림에 3안 카피" 같은 식으로요.
+    </p>
+  </section>
+
+</div>
