@@ -177,6 +177,23 @@ start_all() {
         source .venv/bin/activate
     fi
 
+    # 이 기기에서 앱을 launchd가 관리하고 있으면 여기서 손을 뗀다.
+    #
+    # 섞으면 이렇게 된다. 아래 정리 단계가 launchd의 자식을 죽이면 KeepAlive가
+    # 즉시 새로 띄우고, 그사이 이 스크립트도 nohup으로 하나를 띄운다. 둘 중
+    # 하나만 포트를 잡으므로 나머지 하나는 기동→바인드 실패→종료를 영원히
+    # 반복한다. 헬스체크는 살아 있는 쪽이 200을 주니 겉으로는 멀쩡해 보인다.
+    # (2026-08-17~19에 실제로 이 일이 있었고 하루 5,565회까지 재기동했다.)
+    NATIVE_SVC="gui/$(id -u)/com.healthcare-rag.native"
+    if launchctl print "$NATIVE_SVC" >/dev/null 2>&1; then
+        echo -e "  ${YELLOW}이 기기의 앱은 launchd가 관리합니다(com.healthcare-rag.native).${NC}"
+        echo -e "  ${YELLOW}이 스크립트로 또 띄우면 두 인스턴스가 포트를 두고 다툽니다.${NC}"
+        echo -e "\n  재시작:  ${GREEN}launchctl kickstart -k $NATIVE_SVC${NC}"
+        echo -e "  로그:    logs/native.log"
+        echo -e "  상태:    ./deploy_local.sh --status\n"
+        exit 1
+    fi
+
     # 기존 프로세스 정리
     pkill -f "uvicorn app.main:app" 2>/dev/null || true
     lsof -ti:"$API_PORT" 2>/dev/null | xargs kill -9 2>/dev/null || true
