@@ -205,8 +205,20 @@ button:active { transform: scale(0.97); opacity: 0.92; }
 .tab-btn.active { background: var(--surface); color: var(--primary-1); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); }
 
 .tab-panel { display: none; flex: 1; flex-direction: column; gap: 10px; }
-.tab-panel.active { display: flex; }
-#tab-chat.active { display: flex; flex: 1; min-height: 0; position: relative; }
+/* 화면 전체는 .app-screen이 overflow:hidden으로 고정한다. 그래서 내용이 길어지는
+   탭은 각자 안에서 스크롤되어야 하는데, 예전에는 대화 탭만 그 처리를 갖고 있어
+   프로필·관리자 탭은 아래쪽이 잘린 채 스크롤도 되지 않았다(IRB 안내가 길어지며
+   저장 버튼까지 가려짐). min-height:0이 있어야 flex 자식이 실제로 줄어든다. */
+.tab-panel.active {
+  display: flex;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+/* 대화 탭은 자신이 스크롤되면 안 된다 — 내부의 .chat만 스크롤하고 입력줄과
+   오브는 하단에 고정되어야 하기 때문이다. */
+#tab-chat.active { overflow: hidden; position: relative; }
 
 .field-label { font-size: 13px; color: var(--muted); margin: 4px 0 -4px; font-weight: 600; }
 .consent-row {
