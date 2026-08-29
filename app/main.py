@@ -388,12 +388,16 @@ async def health_check():
             stats["conversations"] = pg_stats.get("conversations", 0)
             stats["patient_profiles"] = pg_stats.get("profiles", 0)
             stats["store"] = "pgvector"
+            _report_health("데이터베이스", True)
+        else:
+            _report_health("데이터베이스", False, str(pg_stats.get("error", "통계 없음"))[:120])
     except Exception as e:
-        logger.warning(f"pgvector 통계 조회 실패: {e}")
-    
+        _report_health("데이터베이스", False, str(e)[:120])
+
     # LLM 가용성 체크
     llm = get_llm()
     llm_available = await llm.is_available()
+    _report_health("LLM", llm_available, "Ollama 응답 없음")
     
     return HealthStatusResponse(
         status="healthy",
@@ -612,7 +616,7 @@ def _write_bytes_to_tempfile(data: bytes, suffix: str = ".wav") -> str:
 
 
 @app.websocket("/ws/voice-chat")
-async def ws_voice_chat(websocket: WebSocket, token: str = "", nickname: str = ""):
+async def ws_voice_chat(websocket: WebSocket, ticket: str = "", token: str = "", nickname: str = ""):
     """저지연 음성/텍스트 대화 WebSocket.
 
     신규 same-origin 프론트(`/doctor`) 전용 경로 — 브라우저가 백엔드에 직접 연결해
