@@ -6,9 +6,8 @@
 # 사전 요구사항:
 #   1. Ollama 설치 (brew install ollama)
 #   2. kanana-counseling 모델 등록 (ollama list로 확인)
-#   3. .env.local 파일 설정 (Cloud SQL 접속 정보)
-#   4. Cloud SQL Auth Proxy 설치 (선택: 보안 연결)
-#   5. Tailscale Funnel 켜기 (tailscale funnel --bg 8000)
+#   3. .env.local 파일 설정 (로컬 PostgreSQL 접속 정보)
+#   4. Tailscale Funnel 켜기 (tailscale funnel --bg 8000)
 #
 # 사용법:
 #   ./deploy_local.sh              # 전체 시작
@@ -80,13 +79,6 @@ status_check() {
         echo -e "  터널:      ${RED}○ 없음${NC} (외부 접근 불가)"
     fi
 
-    # Cloud SQL Proxy
-    if pgrep -f "cloud-sql-proxy\|cloud_sql_proxy" > /dev/null 2>&1; then
-        echo -e "  SQL Proxy: ${GREEN}● 실행 중${NC}"
-    else
-        echo -e "  SQL Proxy: ${YELLOW}○ 미사용${NC} (직접 TCP 연결)"
-    fi
-
     echo ""
 }
 
@@ -100,12 +92,6 @@ stop_all() {
     fi
     # uvicorn 프로세스 정리
     pkill -f "uvicorn app.main:app" 2>/dev/null || true
-
-    # Cloud SQL Proxy
-    if [ -f "$PID_DIR/sqlproxy.pid" ]; then
-        kill "$(cat "$PID_DIR/sqlproxy.pid")" 2>/dev/null && echo "  SQL Proxy 중지됨" || true
-        rm -f "$PID_DIR/sqlproxy.pid"
-    fi
 
     echo -e "${GREEN}✅ 모든 서비스 중지 완료${NC}"
 }
@@ -151,17 +137,11 @@ start_all() {
         -d "{\"model\": \"${OLLAMA_MODEL}\", \"prompt\": \"안녕\", \"stream\": false}" > /dev/null 2>&1 || true
     echo -e "  ${GREEN}✅ 워밍업 완료${NC}"
 
-    # ── 2. Cloud SQL Proxy (선택) ──
+    # ── 2. 데이터베이스 ──
+    # 2026-08 Cloud SQL 인스턴스를 삭제했다. DB는 이 기기의 네이티브 PostgreSQL이며
+    # 백업은 scripts/backup_local_db.sh(launchd 매일 04:00)가 맡는다.
     echo -e "\n${YELLOW}[2/4] 데이터베이스 연결...${NC}"
-    if [ -n "$CLOUD_SQL_INSTANCE" ] && command -v cloud-sql-proxy &> /dev/null; then
-        echo "  Cloud SQL Auth Proxy 시작..."
-        cloud-sql-proxy "$CLOUD_SQL_INSTANCE" \
-            --port "${DB_PROXY_PORT:-5432}" \
-            > "$LOG_DIR/sqlproxy.log" 2>&1 &
-        echo $! > "$PID_DIR/sqlproxy.pid"
-        sleep 2
-        echo -e "  ${GREEN}✅ Cloud SQL Proxy 시작됨 (localhost:${DB_PROXY_PORT:-5432})${NC}"
-    elif [ -n "$DATABASE_URL" ]; then
+    if [ -n "$DATABASE_URL" ]; then
         echo -e "  ${GREEN}✅ 직접 TCP 연결 사용${NC}"
     else
         echo -e "  ${YELLOW}⚠️ DB 미설정 (로컬 ChromaDB 사용)${NC}"

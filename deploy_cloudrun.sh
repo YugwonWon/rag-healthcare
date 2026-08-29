@@ -1,4 +1,10 @@
 #!/bin/bash
+# ⚠️ 폐기됨 (2026-08) — 이 스크립트는 지금 그대로는 동작하지 않는다.
+# 이 배포가 붙던 Cloud SQL 인스턴스를 삭제했고, 운영은 맥미니 네이티브
+# (deploy_local.sh + launchd + Tailscale Funnel)로 옮겼다. 다시 쓰려면 Cloud SQL을
+# 새로 만들고 DATABASE_URL과 Secret Manager 설정을 되살려야 한다.
+# 남겨 두는 이유는 클라우드로 되돌릴 때의 절차 기록으로서다.
+#
 # Cloud Run 배포 스크립트 (범용 모델 지원)
 # .env의 OLLAMA_MODEL에 지정된 모델로 자동 배포
 #
