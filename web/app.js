@@ -318,9 +318,22 @@ function encodeWAV(samples, sampleRate) {
   return buffer; // ArrayBuffer — WS binary 프레임으로 그대로 전송 (base64 불필요)
 }
 
-function connectWS() {
+// WS 주소는 액세스 로그에 쿼리스트링째 남는다. 그래서 세션 토큰을 직접 싣지 않고
+// 30초짜리 일회용 티켓을 받아 그것만 싣는다 — 로그에 남아도 이미 쓸 수 없는 값이다.
+async function connectWS() {
+  let ticket = '';
+  try {
+    const r = await fetch('/session/ticket', { method: 'POST', headers: authHeaders() });
+    if (r.ok) ticket = (await r.json()).ticket;
+  } catch (_) {}
+  if (!ticket) {                     // 티켓을 못 받으면 잠시 뒤 다시 시도
+    setStatus('연결 준비 중…', 'processing');
+    setTimeout(connectWS, wsRetryDelay);
+    wsRetryDelay = Math.min(wsRetryDelay * 2, 15000);
+    return;
+  }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws/voice-chat?token=${encodeURIComponent(sessionToken)}`);
+  ws = new WebSocket(`${proto}://${location.host}/ws/voice-chat?ticket=${encodeURIComponent(ticket)}`);
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => {

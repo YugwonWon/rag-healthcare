@@ -338,22 +338,53 @@ async def require_admin_password(pw: str = Security(_admin_pw_header)):
     return True
 
 
+# 헬스체크가 이보다 오래 걸리면 조용히 넘기지 않는다. DB나 LLM이 막히기 시작하면
+# 200을 주면서 느려지는 구간이 먼저 오므로, 그때를 놓치지 않으려는 값이다.
+_HEALTH_SLOW_MS = 2000
+
+# 구성 요소별 마지막 상태. 상태가 바뀔 때만 기록해 같은 줄이 쌓이지 않게 한다.
+_health_last: dict[str, bool] = {}
+
+
+def _report_health(component: str, ok: bool, detail: str = "") -> None:
+    """구성 요소 상태가 바뀐 순간에만 남긴다 — 고장 시각과 복구 시각이 로그에 정확히 찍힌다."""
+    if _health_last.get(component) == ok:
+        return
+    first = component not in _health_last
+    _health_last[component] = ok
+    if not ok:
+        logger.error(f"🔴 {component} 이상{f' — {detail}' if detail else ''}")
+    elif not first:
+        logger.info(f"🟢 {component} 복구됨")
+
+
 # 요청/응답 로깅 미들웨어
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    """모든 HTTP 요청/응답 로깅"""
+    """요청/응답 로깅. 헬스체크는 정상일 때만 조용히 넘긴다.
+
+    워치독이 60초마다, 프론트가 그보다 자주 /health를 부른다. 그대로 찍으면
+    로그의 대부분이 헬스체크가 되어 정작 봐야 할 것이 묻힌다. 그래서 정상
+    응답은 남기지 않고, 실패하거나 느려질 때만 남긴다 — 조용하다는 것이 곧
+    정상이라는 뜻이 되게 한다."""
     start_time = time.time()
-    
-    # 요청 로깅
-    log_request(logger, request.method, request.url.path)
-    
-    # 요청 처리
+
+    quiet = request.url.path in ("/health", "/")
+    if not quiet:
+        log_request(logger, request.method, request.url.path)
+
     response = await call_next(request)
-    
-    # 응답 로깅
+
     duration_ms = (time.time() - start_time) * 1000
+    if quiet and response.status_code == 200 and duration_ms < _HEALTH_SLOW_MS:
+        return response
+    if quiet:
+        logger.warning(
+            f"헬스체크 이상 | {request.method} {request.url.path} | "
+            f"status={response.status_code} | {duration_ms:.0f}ms")
+        return response
+
     log_response(logger, request.method, request.url.path, response.status_code, duration_ms)
-    
     return response
 
 
@@ -635,9 +666,11 @@ async def ws_voice_chat(websocket: WebSocket, ticket: str = "", token: str = "",
     """
     await websocket.accept()
 
-    # 신원은 토큰에서만 얻는다. nickname 인자는 게이트를 끄고 돌리는 개발 환경
-    # 전용이며, 운영 설정에서는 통하지 않는다.
-    resolved = await get_store().resolve_session(token) if token else None
+    # 신원은 티켓에서 얻는다. token 인자는 티켓 도입 이전 프론트를 위한 폴백이고,
+    # nickname은 게이트를 끄고 돌리는 개발 환경 전용이라 운영에서는 통하지 않는다.
+    resolved = _redeem_ws_ticket(ticket) if ticket else None
+    if not resolved and token:
+        resolved = await get_store().resolve_session(token)
     if not resolved:
         if settings.CLIENT_API_KEY or not nickname:
             await websocket.send_json({
@@ -847,6 +880,46 @@ async def create_session(request: SessionRequest):
         raise HTTPException(status_code=503, detail="세션을 발급할 수 없습니다.")
     logger.info(f"🔑 세션 발급 | nickname={nickname}")
     return {"token": token, "nickname": nickname}
+
+
+# WebSocket 접속용 일회용 티켓.
+#
+# 브라우저는 WS 핸드셰이크에 헤더를 붙일 수 없어 신원을 쿼리스트링으로 보낼 수밖에
+# 없는데, 액세스 로그는 쿼리스트링을 통째로 남긴다. 세션 토큰을 그대로 실으면
+# 로그를 읽을 수 있는 쪽이 그 세션을 그대로 쓸 수 있다. 그래서 30초짜리 단발
+# 값을 따로 발급해 그것만 쿼리에 싣는다. 로그에 남더라도 이미 소모되었거나
+# 만료된 값이다.
+#
+# 저장은 메모리로 둔다. 수명이 30초라 재기동 시 잃어도 잃을 것이 없고, 그때는
+# 프론트가 티켓을 새로 받아 다시 붙으면 그만이다.
+_WS_TICKET_TTL = 30.0
+_ws_tickets: dict[str, tuple[str, float]] = {}
+
+
+def _issue_ws_ticket(nickname: str) -> str:
+    import secrets
+    now = time.time()
+    for k, (_, exp) in list(_ws_tickets.items()):     # 만료분 청소
+        if exp <= now:
+            _ws_tickets.pop(k, None)
+    ticket = secrets.token_urlsafe(24)
+    _ws_tickets[ticket] = (nickname, now + _WS_TICKET_TTL)
+    return ticket
+
+
+def _redeem_ws_ticket(ticket: str) -> Optional[str]:
+    """티켓을 닉네임으로 바꾸고 즉시 폐기한다(1회용)."""
+    entry = _ws_tickets.pop(ticket, None)
+    if not entry:
+        return None
+    nickname, exp = entry
+    return nickname if exp > time.time() else None
+
+
+@app.post("/session/ticket")
+async def create_ws_ticket(nickname: str = Depends(require_session)):
+    """WebSocket 접속에 쓸 30초짜리 일회용 티켓을 발급한다."""
+    return {"ticket": _issue_ws_ticket(nickname), "expires_in": int(_WS_TICKET_TTL)}
 
 
 @app.get("/profile/me")
