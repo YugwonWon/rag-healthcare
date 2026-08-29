@@ -33,6 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from finetuning.sheet_io import read_sheet, write_guide, write_sheet  # noqa: E402
+
 FROZEN = ROOT / "data/eval/deployment_set.csv"        # 원문 포함 — 저장소 제외
 MANIFEST = ROOT / "data/eval/deployment_set_ids.txt"  # ID만 — 재현용, 커밋 대상
 ANNO_DIR = ROOT / "data/eval/annotation"
@@ -137,17 +139,16 @@ def cmd_export(args) -> None:
     order = list(range(len(rows)))
     random.Random(20260808).shuffle(order)        # 시스템 판정 순서가 단서가 되지 않게
     ANNO_DIR.mkdir(parents=True, exist_ok=True)
-    (ANNO_DIR / "주석_지침.md").write_text(GUIDE, encoding="utf-8")
+    guide = write_guide(ANNO_DIR / "주석_지침", GUIDE)
     for a in range(1, args.annotators + 1):
-        p = ANNO_DIR / f"annotator{a}.csv"
-        with p.open("w", encoding="utf-8-sig", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["id", "발화", "라벨", "메모"])
-            for i in order:
-                w.writerow([rows[i]["id"], rows[i]["발화"], "", ""])
+        p = write_sheet(ANNO_DIR / f"annotator{a}",
+                        ["id", "발화", "라벨", "메모"],
+                        [[rows[i]["id"], rows[i]["발화"], "", ""] for i in order],
+                        choices={"라벨": LABELS},
+                        widths={"id": 8, "발화": 70, "라벨": 12, "메모": 40})
         print(f"생성: {p} ({len(rows)}건)")
-    print(f"지침: {ANNO_DIR / '주석_지침.md'}")
-    print(f"라벨은 {LABELS} 중 하나를 그대로 적는다.")
+    print(f"지침: {guide}")
+    print(f"라벨은 {LABELS} 중 하나를 드롭다운에서 고른다.")
 
 
 def kappa(a: list[str], b: list[str], weighted: bool) -> float:
@@ -167,11 +168,12 @@ def kappa(a: list[str], b: list[str], weighted: bool) -> float:
 
 
 def cmd_kappa(args) -> None:
-    files = sorted(ANNO_DIR.glob("annotator*.csv"))
+    files = sorted(ANNO_DIR.glob("annotator*.xlsx"))
     sheets = []
     for p in files:
-        d = {r["id"]: (r["라벨"] or "").strip()
-             for r in csv.DictReader(p.open(encoding="utf-8-sig"))}
+        if p.name.startswith("~$"):              # 엑셀이 열어 둔 동안 만드는 잠금 파일
+            continue
+        d = {r["id"]: r.get("라벨", "") for r in read_sheet(p)}
         if not any(d.values()):
             print(f"⚠ 비어 있음, 건너뜀: {p.name}")
             continue

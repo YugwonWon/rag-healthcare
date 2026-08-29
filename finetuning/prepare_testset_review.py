@@ -23,6 +23,10 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from finetuning.sheet_io import read_sheet, write_guide, write_sheet  # noqa: E402
+
 SRC = ROOT / "data/eval/intent_eval_testset.csv"
 OUT_DIR = ROOT / "data/eval/review"
 SHEET = OUT_DIR / "독립평가셋_임상검토.csv"
@@ -87,26 +91,26 @@ def cmd_export(_args) -> None:
     src.sort(key=lambda x: (order.index(x["범주"]), x["id"]))
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    with SHEET.open("w", encoding="utf-8-sig", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["id", "범주", "발화", "부여된 라벨", "임상 판단", "메모"])
-        for x in src:
-            w.writerow([x["id"], x["범주"], x["발화"],
-                        LABEL_KO.get(x["정답"], x["정답"]), "", ""])
-    (OUT_DIR / "검토_지침.md").write_text(GUIDE, encoding="utf-8")
+    sheet = write_sheet(SHEET, ["id", "범주", "발화", "부여된 라벨", "임상 판단", "메모"],
+                        [[x["id"], x["범주"], x["발화"],
+                          LABEL_KO.get(x["정답"], x["정답"]), "", ""] for x in src],
+                        choices={"임상 판단": VERDICTS},
+                        widths={"id": 8, "범주": 14, "발화": 70,
+                                "부여된 라벨": 12, "임상 판단": 12, "메모": 40})
+    guide = write_guide(OUT_DIR / "검토_지침", GUIDE)
 
     n = Counter(x["정답"] for x in src)
-    print(f"생성: {SHEET} ({len(src)}건 — 응급 {n['EMERGENCY']}, 비응급 {n['NOT_EMERGENCY']})")
-    print(f"지침: {OUT_DIR / '검토_지침.md'}")
+    print(f"생성: {sheet} ({len(src)}건 — 응급 {n['EMERGENCY']}, 비응급 {n['NOT_EMERGENCY']})")
+    print(f"지침: {guide}")
     print(f"범주 {len(order)}개, 범주당 {len(src) // len(order)}건")
-    print(f"'임상 판단' 칸에 {VERDICTS} 중 하나를 적는다. 적절이면 비워 두어도 된다.")
+    print(f"'임상 판단' 칸에서 {VERDICTS} 중 하나를 고른다. 적절이면 비워 두어도 된다.")
 
 
 def cmd_collect(_args) -> None:
-    if not SHEET.exists():
-        sys.exit(f"검토 시트가 없다. 먼저 export를 실행하라: {SHEET}")
-    got = list(csv.DictReader(SHEET.open(encoding="utf-8-sig")))
-    verdict = [(x, (x["임상 판단"] or "").strip()) for x in got]
+    if not SHEET.with_suffix(".xlsx").exists():
+        sys.exit(f"검토 시트가 없다. 먼저 export를 실행하라: {SHEET.with_suffix('.xlsx')}")
+    got = read_sheet(SHEET)
+    verdict = [(x, x.get("임상 판단", "")) for x in got]
     bad = {v for _, v in verdict if v and v not in VERDICTS}
     if bad:
         sys.exit(f"알 수 없는 판단: {bad}. 허용: {VERDICTS} (또는 공란)")
