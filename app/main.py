@@ -202,13 +202,16 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"pgvector 문서 자동 로드 실패 (비필수): {e}")
 
-    try:
-        from app.knowledge_graph.health_kg import get_neo4j_kg
-        kg = get_neo4j_kg()
-        stats = kg.get_stats()
-        logger.info(f"🧠 Neo4j Knowledge Graph 초기화 완료 | 노드={stats['node_count']}, 엣지={stats['edge_count']}")
-    except Exception as e:
-        logger.warning(f"Neo4j Knowledge Graph 초기화 실패 (비필수): {e}")
+    if settings.GRAPHRAG_ENABLED:
+        try:
+            from app.knowledge_graph.health_kg import get_neo4j_kg
+            kg = get_neo4j_kg()
+            stats = kg.get_stats()
+            logger.info(f"🧠 Neo4j Knowledge Graph 초기화 완료 | 노드={stats['node_count']}, 엣지={stats['edge_count']}")
+        except Exception as e:
+            logger.warning(f"Neo4j Knowledge Graph 초기화 실패 (비필수): {e}")
+    else:
+        logger.info("🧠 GraphRAG 비활성 — Neo4j에 접속하지 않는다(GRAPHRAG_ENABLED=false)")
 
     # 음성 STT 모델 워밍업 (백그라운드 — 앱은 즉시 응답, 첫 음성 요청의 콜드스타트 방지)
     if settings.VOICE_ENABLED:

@@ -242,13 +242,16 @@ def retrieve_node(state: ConversationState) -> dict:
     ][:settings.RAG_TOP_K]
 
     # GraphRAG 지식그래프 검색 (Neo4j)
+    # 설정을 실제로 읽는다. 예전에는 GRAPHRAG_ENABLED가 정의만 되어 있고 아무도
+    # 보지 않아, 꺼도 Neo4j에 붙어 매 검색마다 질의가 나갔다.
     graph_context = ""
-    try:
-        from app.knowledge_graph import get_graph_rag
-        graph_rag = get_graph_rag()
-        graph_context = graph_rag.search(query)
-    except Exception as e:
-        logger.debug(f"GraphRAG 검색 스킵: {e}")
+    if settings.GRAPHRAG_ENABLED:
+        try:
+            from app.knowledge_graph import get_graph_rag
+            graph_rag = get_graph_rag()
+            graph_context = graph_rag.search(query)
+        except Exception as e:
+            logger.debug(f"GraphRAG 검색 스킵: {e}")
 
     logger.info(f"🔍 검색 완료 | docs={len(retrieved_docs)} | graph={'있음' if graph_context else '없음'}")
 
