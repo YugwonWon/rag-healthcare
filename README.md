@@ -1,228 +1,146 @@
-# 🏥 치매노인 맞춤형 헬스케어 RAG 챗봇
+# ☀️ 온하루 (On-HARU)
 
-치매노인을 위한 개인화된 AI 돌봄 도우미입니다. RAG(Retrieval-Augmented Generation) 기술을 활용하여 따뜻하고 지속적인 케어를 제공합니다.
+치매·경도인지장애 어르신의 일상 건강 대화를 돕는 한국어 챗봇입니다. 진단이나 처방은 하지 않고, 어르신의 말을 천천히 되물어 이해한 뒤 생활 속 자기관리를 안내하며, 위험 신호가 보이면 곧바로 도움을 요청하도록 안내합니다. 모든 모델은 로컬에서 동작해 대화가 외부 언어모델 서비스로 나가지 않습니다.
+
+*HARU — Healthcare Assistant Respecting the User*
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-green.svg)](https://fastapi.tiangolo.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+## 🎮 해보기
+
+👉 **[온하루 웹에서 체험하기](https://yugwon-macmini.tail7f37ba.ts.net/doctor/)**
+
+휴대폰과 컴퓨터 브라우저에서 바로 열리고, 홈 화면에 추가하면 앱처럼 쓸 수 있습니다. 연구 목적으로 운영하는 데모이므로 실제 건강 상담은 의료 전문가와 하시기 바랍니다.
+
 ## ✨ 주요 기능
 
-- 🗣️ **개인화된 대화**: 닉네임 기반으로 이전 대화를 기억하고 연속적인 케어 제공
-- 💊 **복약 알림**: 약 복용 시간을 부드럽게 상기시켜 드립니다
-- 📅 **일상 루틴 관리**: 식사, 산책, 취침 등 일과를 함께 관리합니다
-- 🩺 **증상 모니터링**: 대화 중 건강 이상 징후를 감지합니다
-- 🤖 **온디바이스 AI**: 로컬 임베딩 모델로 빠르고 안전한 처리
+- 🗣️ **글과 음성 대화**: 글로 쓰거나 말로 대화합니다. 음성 답변은 문장 단위로 나누어 읽어 첫 소리가 빨리 나옵니다
+- 🧭 **의도·위험 판단**: 매 발화를 응답 전에 먼저 검사해, 응급 신호는 일반 대화를 건너뛰고 짧은 도움 요청 안내로 보냅니다
+- 📚 **건강 지식 검색**: 27개 일상 건강 범주의 문서 검색(pgvector)과 지식그래프 검색(Neo4j GraphRAG)을 함께 씁니다
+- 🧠 **기억과 프로필**: 최근 대화와 요약, 동의한 경우의 건강 정보를 다음 대화에 반영합니다
+- 📱 **여러 기기에서 쓰기**: 쓰던 기기에서 10분짜리 일회용 링크를 만들어 다른 기기를 연결합니다
 
 ## 🛠️ 기술 스택
 
 | 구성요소 | 기술 |
 |---------|------|
-| **백엔드** | FastAPI, Python 3.12+ |
-| **LLM** | kanana 2.1B nano, Qwen 2.5 3B (Ollama) |
-| **임베딩** | sentence-transformers/all-MiniLM-L6-v2 (384차원) |
-| **벡터DB** | ChromaDB |
-| **프론트엔드** | Gradio (HuggingFace Spaces) |
-| **배포** | Google Cloud Run |
+| **백엔드** | FastAPI, LangGraph (Python 3.12+) |
+| **LLM** | Gemma 4 E2B·E4B, LoRA 파인튜닝 후 Q4_K_M 양자화 (Ollama) |
+| **임베딩** | nlpai-lab/KURE-v1 (1024차원) |
+| **검색** | PostgreSQL + pgvector, Neo4j 지식그래프 |
+| **음성** | Whisper large-v3-turbo (MLX) / MeloTTS |
+| **형태소 분석** | Bareun |
+| **프론트엔드** | 웹 (`web/`), Gradio (`spaces/`, `render/`) |
+| **배포** | Mac mini M4 네이티브 실행 (launchd) |
 
-## 🎮 데모
+## 🔀 대화 처리 흐름
 
-👉 **[HuggingFace Spaces에서 체험하기](https://huggingface.co/spaces/Yugwon/rag-healthcare)**
+`POST /chat`은 LangGraph 상태 기계(`app/graph/graph.py`)를 거칩니다.
+
+```
+preprocess → classify_intent → ┬─ emergency ───────→ retrieve → generate_response → save_conversation
+                               ├─ general   ───────────────────→ generate_response → save_conversation
+                               └─ needs_retrieval ─→ retrieve → generate_response → save_conversation
+```
+
+- **의도 분류** (`app/graph/intent_classifier.py`): 키워드 규칙 → 임베딩 프로토타입 → 검색 기반 보정의 3단계이며 LLM을 부르지 않습니다.
+- **건강 신호 분석** (`app/preprocessing/`): 빠른 키워드 필터에 걸린 발화만 형태소 분석과 의료 개체 인식을 거쳐 위험도를 매깁니다.
+- **응답 생성**: 의도별 시스템 프롬프트(`app/config.py`)로 짧은 문장, 한 번에 한 질문, 되묻기로 끝맺기를 지키게 합니다.
 
 ## 🚀 빠른 시작
 
 ### 1. 환경 설정
 
 ```bash
-# 저장소 클론
 git clone https://github.com/YugwonWon/rag-healthcare.git
 cd rag-healthcare
 
-# 가상환경 생성 및 활성화
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# 의존성 설치
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 
-# 환경 변수 설정
-cp .env.example .env
+cp .env.example .env   # DB 접속 정보, 관리자 비밀번호 등을 채웁니다
 ```
 
-### 2. Ollama 설정 (선택사항)
+PostgreSQL(pgvector 확장)과 Neo4j가 필요합니다. 지식그래프 없이 쓰려면 `GRAPHRAG_ENABLED=false`로 두면 문서 검색만 씁니다.
+
+### 2. 모델 준비
+
+[Ollama](https://ollama.com)를 설치하고 `.env`의 `OLLAMA_MODEL`에 쓸 모델 이름을 넣습니다. 파인튜닝한 GGUF는 `models/Modelfile.<모델명>`으로 등록합니다.
 
 ```bash
-# Ollama 설치
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Qwen 2.5 모델 다운로드
-ollama pull qwen2.5:3b
-
-# Ollama 서버 시작
-ollama serve
+ollama create gemma4-e2b-counseling-q4 -f models/Modelfile.gemma4-e2b-counseling-q4
 ```
 
-### 3. 서버 실행
+### 3. 데이터 적재
 
 ```bash
-# 개발 서버 실행
-./server.sh
-
-# 또는 직접 실행
-uvicorn app.main:app --reload
+python scripts/rebuild_pgvector_db.py   # data/healthcare_docs, data/conversations → pgvector
+python scripts/build_neo4j_kg.py        # 지식그래프 구축 (선택)
 ```
 
-### 4. API 테스트
+pgvector가 비어 있으면 서버가 처음 뜰 때 문서를 자동으로 적재합니다.
+
+### 4. 서버 실행
 
 ```bash
-# 헬스체크
+./server.sh                   # 개발 서버 (자동 재시작)
+./deploy_local.sh             # 로컬 상시 실행 (--status / --stop / --restart)
+
 curl http://localhost:8000/health
-
-# 채팅 테스트
-curl -X POST http://localhost:8000/chat \
-    -H "Content-Type: application/json" \
-    -d '{"nickname": "할머니", "message": "안녕하세요"}'
 ```
 
 ## 📁 프로젝트 구조
 
 ```
 rag-healthcare/
-├── app/                      # FastAPI 애플리케이션
-│   ├── config.py             # 환경설정
-│   ├── main.py               # 메인 서버
-│   ├── model/                # LLM 모듈
-│   │   ├── local_model.py    # Ollama/온디바이스 LLM
-│   │   └── openai_model.py   # OpenAI Fallback
-│   ├── retriever/            # RAG 검색기
-│   ├── vector_store/         # ChromaDB 핸들러
-│   └── healthcare/           # 헬스케어 도메인 모듈
-│       ├── symptom_tracker.py
-│       ├── medication_reminder.py
-│       └── daily_routine.py
-├── finetuning/               # 파인튜닝 스크립트
-│   ├── prepare_dataset.py
-│   ├── train_lora.py
-│   └── merge_adapter.py
-├── spaces/                   # HuggingFace Spaces 프론트엔드
-├── data/                     # 데이터 디렉토리
-├── docs/                     # 문서
-└── Dockerfile                # Cloud Run 배포용
+├── app/
+│   ├── main.py               # API 서버
+│   ├── config.py             # 설정과 시스템 프롬프트
+│   ├── graph/                # LangGraph 대화 흐름, 의도 분류
+│   ├── preprocessing/        # 건강 신호 감지 (형태소·N-gram·의료 개체)
+│   ├── knowledge_graph/      # Neo4j GraphRAG
+│   ├── voice/                # 음성 인식·합성, 음성 스트리밍
+│   ├── model/                # Ollama 클라이언트
+│   ├── langchain_store.py    # pgvector·세션·프로필 저장소
+│   └── test/
+├── web/                      # 웹 프론트엔드
+├── spaces/  render/          # Gradio 프론트엔드
+├── finetuning/               # LoRA 학습, 벤치마크, 평가 스크립트
+├── scripts/                  # 적재·배포·운영 스크립트
+└── data/                     # 건강 문서, 상담 대화 예제
 ```
 
-## 🔌 API 엔드포인트
+## 🔌 주요 API
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/health` | 서버 상태 확인 |
-| `POST` | `/chat` | 채팅 메시지 처리 |
-| `POST` | `/greeting` | 개인화된 인사말 생성 |
-| `POST` | `/profile` | 환자 프로필 저장 |
-| `GET` | `/profile/{nickname}` | 환자 프로필 조회 |
-| `GET` | `/history/{nickname}` | 대화 기록 조회 |
-| `POST` | `/documents` | 헬스케어 문서 추가 |
-| `GET` | `/routine/{nickname}` | 일과 상태 조회 |
-
-## 📊 개인화 기능
-
-### 닉네임 기반 대화
-
-```python
-# 첫 대화
-POST /chat
-{
-    "nickname": "영희할머니",
-    "message": "산책 다녀올게요"
-}
-
-# 다음날 대화 - 이전 대화 기억
-POST /greeting
-{
-    "nickname": "영희할머니"
-}
-# 응답: "영희할머니님, 좋은 아침이에요! 어제 산책 다녀온다 하셨는데 잘 다녀오셨나요?"
-```
-
-### 프로필 설정
-
-```python
-POST /profile
-{
-    "nickname": "영희할머니",
-    "name": "김영희",
-    "age": 82,
-    "conditions": "고혈압, 경도치매",
-    "emergency_contact": "010-1234-5678 (아들)"
-}
-```
+| `GET` | `/health` | 서버 상태 |
+| `POST` | `/session` | 닉네임으로 세션 시작 |
+| `POST` | `/session/link` · `/session/redeem` | 다른 기기 연결 링크 발급 · 사용 |
+| `POST` | `/chat` | 글 대화 |
+| `WS` | `/ws/voice-chat` | 음성 대화 (문장 단위 스트리밍) |
+| `POST` | `/stt` · `/tts` | 음성 인식 · 합성 |
+| `GET` `POST` | `/profile/me` | 내 프로필 조회 · 저장 (세션 토큰 필요) |
+| `POST` | `/greeting` | 이전 대화를 반영한 인사말 |
 
 ## 🎓 파인튜닝
 
-Qwen 2.5 3B 모델을 치매케어 대화 데이터로 파인튜닝할 수 있습니다.
+`finetuning/`은 독립된 파이프라인이며, 의존성은 `finetuning/requirements.txt`로 따로 설치합니다.
 
-```bash
-# 샘플 데이터 생성
-cd finetuning
-python prepare_dataset.py --create-sample
-
-# LoRA 파인튜닝
-python train_lora.py \
-    --train_data ../data/conversations/train_chat.jsonl \
-    --output_dir ../outputs/qwen-healthcare-lora \
-    --use_4bit
-
-# 모델 병합
-python merge_adapter.py merge \
-    --base_model Qwen/Qwen2.5-3B-Instruct \
-    --adapter ../outputs/qwen-healthcare-lora \
-    --output ../outputs/qwen-healthcare-merged
-```
+- 상담 대화 예제 → 학습 데이터: `prepare_finetuning_data.py`
+- LoRA 학습(MLX): `train_mlx_patched.py`, 설정은 `configs/`
+- 한국어 벤치마크로 일반 언어 능력 손실 확인: `benchmark_korean.py`, `tally_damage.py`
+- 어댑터 병합과 GGUF 변환: `merge_and_convert.py` → `ollama create`
 
 자세한 내용은 [파인튜닝 가이드](docs/FINETUNING_GUIDE.md)를 참조하세요.
 
-## ☁️ 배포
-
-### Cloud Run 배포
-
-```bash
-# 환경 변수 설정
-export GCP_PROJECT_ID=your-project-id
-export GCP_REGION=asia-northeast3
-
-# 배포 실행
-./deploy_cloudrun.sh
-```
-
-자세한 내용은 [Cloud Run 배포 가이드](docs/CLOUDRUN_DEPLOYMENT.md)를 참조하세요.
-
-### HuggingFace Spaces
-
-`spaces/` 디렉토리를 HuggingFace Spaces에 업로드하면 Gradio 프론트엔드가 배포됩니다.
-
-```bash
-# HuggingFace CLI 설치
-pip install huggingface_hub
-
-# 업로드
-cd spaces
-huggingface-cli upload your-username/healthcare-chatbot .
-```
-
 ## 📖 문서
 
-- [Cloud Run 배포 가이드](docs/CLOUDRUN_DEPLOYMENT.md)
 - [파인튜닝 가이드](docs/FINETUNING_GUIDE.md)
 - [데이터 준비 가이드](docs/DATA_PREPARATION.md)
-
-## 🤝 기여
-
-기여를 환영합니다! Pull Request를 보내주세요.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
 
 ## 📄 라이선스
 
@@ -231,7 +149,3 @@ huggingface-cli upload your-username/healthcare-chatbot .
 ## 💬 문의
 
 질문이나 제안이 있으시면 Issue를 생성해주세요.
-
----
-
-Made with ❤️ for dementia care
