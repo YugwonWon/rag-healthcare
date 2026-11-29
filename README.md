@@ -142,6 +142,16 @@ rag-healthcare/
 - [파인튜닝 가이드](docs/FINETUNING_GUIDE.md)
 - [데이터 준비 가이드](docs/DATA_PREPARATION.md)
 
+## 📚 관련 연구
+
+**심사 중**
+
+- Dongseon Kim, Yugwon Won, Yeongran Park, Jung Hyun Kim. *Lessons from Developing a Person-Centered Conversational Agent for People Living with Dementia: A Research-through-Design Study.*
+
+**게재**
+
+- Kim, D. S., Won, Y., & Jung, I. (2026). [LLM-enhanced Health Monitoring and Intervention for People with Dementia: Data Extraction and Conversation Design](https://journal.gerontechnology.org/currentIssueContent.aspx?aid=4815). *Gerontechnology*, 25(s). https://doi.org/10.4017/gt.2026.25.2.1390.3
+
 ## 📄 라이선스
 
 이 프로젝트는 MIT 라이선스 하에 배포됩니다. 자세한 내용은 [LICENSE](LICENSE) 파일을 참조하세요.
