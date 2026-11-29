@@ -246,6 +246,137 @@ class LangChainDataStore:
             logger.error(f"세션 조회 오류: {e}")
             return None
 
+    # 닉네임이 이미 누군가의 것인지 가르는 기준. 세션뿐 아니라 프로필·대화 기록이
+    # 남아 있는 이름도 포함한다. 세션 기능이 생기기 전에 쓰던 분들은 세션 행이 없지만
+    # 그분들의 자료는 이 이름 아래 있으므로, 세션만 보면 먼저 입력한 사람이 가져간다.
+    _IDENTITY_TABLES = (
+        ("sessions", "nickname"),
+        ("profiles", "nickname"),
+        ("conversation_summaries", "nickname"),
+        ("chat_history", "session_id"),
+        ("conversation_logs", "nickname"),
+    )
+
+    async def _nickname_in_use(self, conn, nickname: str) -> bool:
+        for table, column in self._IDENTITY_TABLES:
+            # 새로 배포한 DB에는 일부 테이블이 아직 없을 수 있다. 없는 테이블을 그냥
+            # 조회하면 오류가 나므로 먼저 존재를 확인한다(테이블·열 이름은 상수다).
+            if not await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", table):
+                continue
+            if await conn.fetchval(
+                f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} = $1)", nickname
+            ):
+                return True
+        return False
+
+    async def nickname_in_use(self, nickname: str) -> bool:
+        if not self._use_postgres:
+            return False
+        try:
+            async with self.get_connection() as conn:
+                return await self._nickname_in_use(conn, nickname)
+        except Exception as e:
+            logger.error(f"닉네임 조회 오류: {e}")
+            return False
+
+    @staticmethod
+    def _mint_token(nbytes: int = 32) -> tuple[str, str]:
+        """(원문, sha256). 원문은 호출자가 클라이언트에게만 넘긴다."""
+        import hashlib
+        import secrets
+        raw = secrets.token_urlsafe(nbytes)
+        return raw, hashlib.sha256(raw.encode()).hexdigest()
+
+    async def claim_session(self, nickname: str) -> tuple[Optional[str], str]:
+        """아직 누구의 것도 아닌 닉네임에만 첫 세션을 발급한다.
+
+        반환: (토큰, "created") | (None, "taken") | (None, "error")
+
+        이미 쓰이는 이름이면 "taken"이다. 서버는 새 기기 앞의 본인과 같은 이름을
+        입력한 다른 사람을 구별할 수 없으므로, 그 이름의 두 번째 기기는 이미
+        로그인된 기기가 만든 연결 코드(create_link_code)를 거쳐서만 들어온다."""
+        if not self._use_postgres:
+            return None, "error"
+        token, digest = self._mint_token()
+        try:
+            async with self.get_connection() as conn:
+                async with conn.transaction():
+                    # 같은 이름을 동시에 등록하려는 두 요청이 둘 다 "비어 있음"을
+                    # 보고 각자 세션을 받는 일이 없도록 이름 단위로 직렬화한다.
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", nickname)
+                    if await self._nickname_in_use(conn, nickname):
+                        return None, "taken"
+                    await conn.execute(
+                        "INSERT INTO sessions (token_hash, nickname) VALUES ($1, $2)",
+                        digest, nickname,
+                    )
+            return token, "created"
+        except Exception as e:
+            logger.error(f"세션 선점 오류: {e}")
+            return None, "error"
+
+    LINK_TTL_SECONDS = 600
+    _LINK_MAX_PENDING = 5
+
+    async def create_link_code(self, nickname: str) -> tuple[Optional[str], str]:
+        """다른 기기 연결용 일회용 코드를 만든다. 반환: (코드, "ok"|"limit"|"error").
+
+        코드는 10분 동안 한 번만 쓸 수 있다. 쓰이지 않은 코드가 한꺼번에 쌓이지
+        않도록 이름당 미사용 코드 수를 제한한다."""
+        if not self._use_postgres:
+            return None, "error"
+        code, digest = self._mint_token(16)
+        try:
+            async with self.get_connection() as conn:
+                await conn.execute(
+                    "DELETE FROM link_codes WHERE expires_at < NOW() - INTERVAL '1 day'")
+                pending = await conn.fetchval(
+                    "SELECT COUNT(*) FROM link_codes "
+                    "WHERE nickname = $1 AND used_at IS NULL AND expires_at > NOW()",
+                    nickname,
+                )
+                if pending >= self._LINK_MAX_PENDING:
+                    return None, "limit"
+                await conn.execute(
+                    "INSERT INTO link_codes (code_hash, nickname, expires_at) "
+                    "VALUES ($1, $2, NOW() + make_interval(secs => $3))",
+                    digest, nickname, float(self.LINK_TTL_SECONDS),
+                )
+            return code, "ok"
+        except Exception as e:
+            logger.error(f"연결 코드 발급 오류: {e}")
+            return None, "error"
+
+    async def redeem_link_code(self, code: str) -> Optional[tuple[str, str]]:
+        """연결 코드를 소모하고 그 이름의 새 세션을 발급한다. 반환: (토큰, 닉네임) 또는 None.
+
+        코드 소모와 세션 발급을 한 트랜잭션에 묶는다. 둘이 갈라지면 코드만 사라지고
+        토큰은 못 받는 사람이 생긴다."""
+        if not self._use_postgres or not code:
+            return None
+        import hashlib
+        code_digest = hashlib.sha256(code.encode()).hexdigest()
+        token, token_digest = self._mint_token()
+        try:
+            async with self.get_connection() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "UPDATE link_codes SET used_at = NOW() "
+                        "WHERE code_hash = $1 AND used_at IS NULL AND expires_at > NOW() "
+                        "RETURNING nickname",
+                        code_digest,
+                    )
+                    if not row:
+                        return None
+                    await conn.execute(
+                        "INSERT INTO sessions (token_hash, nickname) VALUES ($1, $2)",
+                        token_digest, row["nickname"],
+                    )
+                    return token, row["nickname"]
+        except Exception as e:
+            logger.error(f"연결 코드 사용 오류: {e}")
+            return None
+
     async def ensure_profile_consent_column(self) -> bool:
         """profiles 테이블에 health_info_consent 컬럼을 보장한다 (idempotent).
 
@@ -789,6 +920,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seen  TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_nickname ON sessions(nickname);
+
+-- 다른 기기 연결용 일회용 코드. 이미 로그인된 기기가 만들고, 새 기기가 한 번 쓴다.
+-- 세션 토큰과 같은 이유로 원문 코드는 저장하지 않고 sha256만 둔다.
+CREATE TABLE IF NOT EXISTS link_codes (
+    code_hash  CHAR(64) PRIMARY KEY,
+    nickname   VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_link_codes_nickname ON link_codes(nickname);
 """
 
 

@@ -67,6 +67,7 @@
         <p class="tagline">온종일 곁에 있는 하루</p>
         <p class="intro">확실하지 않으면 한 번 더 여쭙니다. 인지장애가 있으신 어르신도 편하게 쓰실 수 있어요.</p>
         <input id="nickname" type="text" placeholder="어떻게 불러드릴까요?" />
+        <p id="start-msg" class="start-msg" role="alert" style="display:none;"></p>
         <button id="start-btn">시작하기</button>
         <p class="start-foot">진단이나 처방은 하지 않습니다 · 연구 목적으로 운영됩니다</p>
       </div>
@@ -150,6 +151,30 @@
       <textarea id="profile-notes" rows="2"></textarea>
       <button id="profile-save-btn">저장</button>
       <div id="profile-status" class="form-status"></div>
+
+      <!-- 휴대폰과 컴퓨터를 함께 쓰는 분을 위한 기기 연결. 이미 로그인된 이 기기가 새 기기용
+           링크를 만든다. 링크는 10분 동안 한 번만 통한다. -->
+      <div class="device-link">
+        <h3>다른 기기에서도 쓰기</h3>
+        <p class="consent-info">휴대폰과 컴퓨터를 함께 쓰시려면, 새 기기에서 열 링크를 만들어 카카오톡 등으로 보내 주세요. 링크는 10분 동안, 한 번만 쓸 수 있어요.</p>
+        <button id="link-make-btn">연결 링크 만들기</button>
+        <div id="link-result" style="display:none;">
+          <input id="link-url" type="text" readonly />
+          <div class="text-row">
+            <button id="link-copy-btn">복사</button>
+            <button id="link-share-btn" style="display:none;">공유</button>
+          </div>
+        </div>
+        <div id="link-status" class="form-status"></div>
+      </div>
+
+      <!-- 다른 분에게 넘기거나 이름을 다시 정할 때 쓰는 자리. 대화 화면이나 탭바에
+           두면 한 번 잘못 눌러 대화가 끊기므로, 탭을 옮겨야 닿는 프로필 안쪽에
+           낮은 강조로 둔다. 기기 연결과 같은 '신원을 다루는' 기능이라 이웃이 맞다. -->
+      <div class="session-reset">
+        <button id="session-reset-btn" class="text-btn">처음으로 돌아가기</button>
+        <p class="consent-info">지금 대화를 끝내고 이름을 다시 정합니다. 나눈 이야기는 저장되어 있어요.</p>
+      </div>
     </div>
 
     <div id="tab-admin" class="tab-panel">

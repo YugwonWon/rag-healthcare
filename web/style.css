@@ -646,3 +646,58 @@ button:active { transform: scale(0.97); opacity: 0.92; }
   align-items: center;
   justify-content: center;
 }
+
+/* 시작 화면 안내 문구 — 이미 쓰이는 이름이거나 기기 연결 결과를 알릴 때 */
+.start-msg {
+  font-size: 15px;
+  line-height: 1.6;
+  color: #9a3b12;
+  background: #fff4ea;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0;
+  text-align: left;
+}
+.start-msg.ok { color: #2f6b3a; background: #f0f8ee; }
+
+/* 프로필 탭의 다른 기기 연결 영역 */
+.device-link {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.device-link h3 { margin: 0; font-size: 16px; }
+.device-link .consent-info { margin: 0; }
+#link-url { width: 100%; font-size: 13px; }
+
+/* 처음으로 돌아가기 — 세션을 끊는 동작이라 눈에 먼저 들어오면 안 된다. 채워진
+   버튼으로 두면 저장·연결 버튼과 무게가 같아져 잘못 누르기 쉬우므로 글자만
+   남긴다. 다만 누를 수 있다는 것은 보여야 해서 테두리와 밑줄은 남겼고,
+   탭 영역은 어르신 손가락에 맞춰 줄이지 않았다. */
+.session-reset {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.session-reset .consent-info { margin: 0; }
+.text-btn {
+  align-self: flex-start;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.text-btn:hover { color: var(--primary-1); border-color: var(--primary-1); }
+.text-btn:focus-visible { outline: 2px solid var(--primary-1); outline-offset: 2px; }

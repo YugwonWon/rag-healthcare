@@ -869,6 +869,16 @@ class SessionRequest(BaseModel):
     nickname: str
 
 
+class LinkRedeemRequest(BaseModel):
+    """다른 기기 연결 코드 사용 요청."""
+    code: str = Field(..., min_length=8, max_length=128)
+
+
+class AdminLinkRequest(BaseModel):
+    """연구진이 참여자에게 연결 코드를 발급해 줄 때 쓰는 요청."""
+    nickname: str
+
+
 _session_header = APIKeyHeader(name="X-Session-Token", auto_error=False)
 
 
@@ -883,21 +893,75 @@ async def require_session(token: str = Security(_session_header)) -> str:
     return nickname
 
 
+_NICKNAME_MAX_LEN = 100   # sessions.nickname 열 길이
+
+# 프론트가 그대로 화면에 보여 주는 문구다. 어르신이 읽으므로 다음에 할 일을 함께 적는다.
+_NICKNAME_TAKEN_DETAIL = (
+    "이미 쓰고 있는 이름이에요. 이 이름으로 쓰시던 다른 기기가 있다면, 그 기기의 "
+    "'프로필' 탭에서 '다른 기기에서도 쓰기'를 눌러 주세요. 쓰시던 기기가 없다면 "
+    "연구진에게 알려 주세요."
+)
+
+
 @app.post("/session")
-async def create_session(request: SessionRequest):
+async def create_session(request: SessionRequest, token: str = Security(_session_header)):
     """닉네임에 묶인 세션 토큰을 발급한다.
 
     발급받은 토큰이 이후 요청의 신원이 된다. 기기가 토큰을 보관하므로 다음
     방문부터는 닉네임을 다시 적지 않아도 된다.
 
-    기기 점유와 보호자 확인 코드는 다음 단계로 남긴다."""
+    아직 아무도 쓰지 않는 이름은 이 요청으로 바로 등록된다. 이미 쓰이는 이름은,
+    이 기기가 그 이름의 유효한 토큰을 갖고 있을 때만 통과한다. 서버는 새 기기 앞의
+    본인과 같은 이름을 적은 다른 사람을 구별할 수 없으므로, 두 번째 기기는
+    /session/link 로 만든 연결 코드를 거쳐야 한다."""
     nickname = (request.nickname or "").strip()
     if not nickname:
         raise HTTPException(status_code=400, detail="닉네임이 필요합니다.")
-    token = await get_store().create_session(nickname)
-    if not token:
+    if len(nickname) > _NICKNAME_MAX_LEN:
+        raise HTTPException(status_code=400, detail="닉네임이 너무 길어요.")
+
+    store = get_store()
+    # 이 기기가 이미 이 이름의 세션을 갖고 있으면 그 토큰을 그대로 돌려준다. 방문할
+    # 때마다 새 토큰을 찍어 내면 같은 사람의 토큰이 끝없이 쌓인다.
+    if token and await store.resolve_session(token) == nickname:
+        return {"token": token, "nickname": nickname}
+
+    new_token, status = await store.claim_session(nickname)
+    if status == "taken":
+        raise HTTPException(status_code=409, detail=_NICKNAME_TAKEN_DETAIL)
+    if not new_token:
         raise HTTPException(status_code=503, detail="세션을 발급할 수 없습니다.")
     logger.info(f"🔑 세션 발급 | nickname={nickname}")
+    return {"token": new_token, "nickname": nickname}
+
+
+@app.post("/session/link")
+async def create_link(nickname: str = Depends(require_session)):
+    """이 기기를 신원으로 삼아, 다른 기기에서 쓸 10분짜리 일회용 연결 코드를 만든다."""
+    store = get_store()
+    code, status = await store.create_link_code(nickname)
+    if status == "limit":
+        raise HTTPException(
+            status_code=429,
+            detail="연결 링크를 너무 많이 만들었어요. 10분 뒤에 다시 만들어 주세요.")
+    if not code:
+        raise HTTPException(status_code=503, detail="연결 링크를 만들 수 없습니다.")
+    logger.info(f"🔗 기기 연결 코드 발급 | nickname={nickname}")
+    return {"code": code, "expires_in": store.LINK_TTL_SECONDS}
+
+
+@app.post("/session/redeem")
+async def redeem_link(request: LinkRedeemRequest):
+    """연결 코드를 쓰고 그 이름의 이 기기용 세션을 받는다. 코드는 한 번만 통한다."""
+    result = await get_store().redeem_link_code(request.code.strip())
+    if not result:
+        # 없는 코드·만료·이미 사용을 구별해 알려 주지 않는다. 구별해 주면 코드를 짐작하는
+        # 쪽에게 단서가 된다.
+        raise HTTPException(
+            status_code=400,
+            detail="연결 링크가 만료되었거나 이미 사용되었어요. 쓰시던 기기에서 새 링크를 만들어 주세요.")
+    token, nickname = result
+    logger.info(f"🔗 기기 연결 | nickname={nickname}")
     return {"token": token, "nickname": nickname}
 
 
@@ -1081,6 +1145,24 @@ def _rows_to_csv(rows: list[dict], fieldnames: list[str]) -> str:
     writer.writerow({f: _CSV_HEADER_KO.get(f, f) for f in fieldnames})
     writer.writerows(rows)
     return buf.getvalue()
+
+
+@app.post("/admin/link-code")
+async def admin_issue_link_code(request: AdminLinkRequest, _=Depends(require_admin_password)):
+    """쓰시던 기기를 잃은 참여자를 위해 연구진이 연결 코드를 대신 발급한다.
+
+    이미 쓰이는 이름에만 발급한다. 오타로 새 이름을 만들지 않게 하려는 것이다."""
+    nickname = (request.nickname or "").strip()
+    store = get_store()
+    if not nickname or not await store.nickname_in_use(nickname):
+        raise HTTPException(status_code=404, detail="등록된 닉네임이 아닙니다.")
+    code, status = await store.create_link_code(nickname)
+    if status == "limit":
+        raise HTTPException(status_code=429, detail="미사용 코드가 너무 많습니다. 10분 뒤에 다시 시도하세요.")
+    if not code:
+        raise HTTPException(status_code=503, detail="코드를 만들 수 없습니다.")
+    logger.info(f"🔗 관리자 연결 코드 발급 | nickname={nickname}")
+    return {"nickname": nickname, "code": code, "expires_in": store.LINK_TTL_SECONDS}
 
 
 @app.post("/admin/login")

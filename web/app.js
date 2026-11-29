@@ -32,6 +32,16 @@ const profileNotesInput = document.getElementById('profile-notes');
 const profileSaveBtn = document.getElementById('profile-save-btn');
 const profileStatusEl = document.getElementById('profile-status');
 
+// 시작 화면 안내 문구 / 다른 기기 연결(프로필 탭)
+const startMsgEl = document.getElementById('start-msg');
+const linkMakeBtn = document.getElementById('link-make-btn');
+const linkResultEl = document.getElementById('link-result');
+const linkUrlInput = document.getElementById('link-url');
+const linkCopyBtn = document.getElementById('link-copy-btn');
+const linkShareBtn = document.getElementById('link-share-btn');
+const linkStatusEl = document.getElementById('link-status');
+const sessionResetBtn = document.getElementById('session-reset-btn');
+
 // 관리자 탭
 const adminPwInput = document.getElementById('admin-pw');
 const adminLoginBtn = document.getElementById('admin-login-btn');
@@ -784,15 +794,109 @@ function authHeaders() {
 async function openSession(name) {
   const resp = await fetch('/session', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // 이 기기에 저장된 토큰이 있으면 함께 보낸다. 이미 쓰이는 이름은 그 이름의 토큰을
+    // 가진 기기만 다시 들어올 수 있으므로, 이것을 빼면 자기 이름도 거절당한다.
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ nickname: name }),
   });
-  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    const e = new Error('HTTP ' + resp.status);
+    // 이미 쓰이는 이름(409)·너무 긴 이름(400)은 서버가 사용자에게 보일 문구를 준다.
+    if (resp.status === 409 || resp.status === 400) e.detail = err.detail;
+    throw e;
+  }
   const data = await resp.json();
   sessionToken = data.token;
   localStorage.setItem('onharu_session', sessionToken);
   localStorage.setItem('onharu_nickname', data.nickname);
   return data.nickname;
+}
+
+function showStartMessage(text, kind) {
+  startMsgEl.textContent = text;
+  startMsgEl.className = 'start-msg' + (kind === 'ok' ? ' ok' : '');
+  startMsgEl.style.display = 'block';
+}
+
+function hideStartMessage() {
+  startMsgEl.style.display = 'none';
+}
+
+// 이 기기를 신원으로 삼아 다른 기기용 연결 링크를 만든다. 코드는 #뒤(fragment)에 실어
+// 서버 접근 로그나 중간 프록시에 남지 않게 한다. 링크는 10분, 한 번만 통한다.
+async function makeLink() {
+  linkStatusEl.textContent = '';
+  linkMakeBtn.disabled = true;
+  try {
+    const resp = await fetch('/session/link', { method: 'POST', headers: authHeaders() });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      linkStatusEl.textContent = '❌ ' + (data.detail || '링크를 만들지 못했어요.');
+      return;
+    }
+    linkUrlInput.value = location.origin + location.pathname + '#link=' + encodeURIComponent(data.code);
+    linkResultEl.style.display = 'block';
+    if (navigator.share) linkShareBtn.style.display = '';
+    linkStatusEl.textContent =
+      `✅ ${Math.round(data.expires_in / 60)}분 안에 새 기기에서 이 링크를 열어 주세요. 한 번만 쓸 수 있어요.`;
+  } catch (_) {
+    linkStatusEl.textContent = '❌ 연결에 실패했어요. 잠시 후 다시 시도해 주세요.';
+  } finally {
+    linkMakeBtn.disabled = false;
+  }
+}
+
+async function copyLink() {
+  const url = linkUrlInput.value;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch (_) {
+    // clipboard API가 막힌 환경(구형 브라우저·비보안 컨텍스트)에서는 선택해서 복사한다.
+    linkUrlInput.focus();
+    linkUrlInput.select();
+    try { document.execCommand('copy'); } catch (__) {}
+  }
+  linkStatusEl.textContent = '✅ 링크를 복사했어요. 새 기기로 보내 주세요.';
+}
+
+async function shareLink() {
+  try {
+    await navigator.share({
+      title: '온하루 기기 연결',
+      text: '온하루를 이 기기에서도 쓰려면 10분 안에 이 링크를 열어 주세요.',
+      url: linkUrlInput.value,
+    });
+  } catch (_) { /* 사용자가 공유 창을 닫은 경우 */ }
+}
+
+// 연결 링크(#link=코드)로 들어온 기기는 코드를 바로 써서 토큰을 받고, 시작 화면에서
+// 이어서 쓸 수 있게 한다. 오디오 잠금 해제는 사용자의 탭이 있어야 하므로 채팅을 자동으로
+// 시작하지는 않는다.
+async function redeemLinkFromHash() {
+  const m = location.hash.match(/^#link=([\w-]+)$/);
+  if (!m) return;
+  // 코드가 주소창·방문 기록에 남지 않게 곧바로 지운다.
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const resp = await fetch('/session/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: m[1] }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      showStartMessage(data.detail || '연결에 실패했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    sessionToken = data.token;
+    localStorage.setItem('onharu_session', sessionToken);
+    localStorage.setItem('onharu_nickname', data.nickname);
+    nicknameInput.value = data.nickname;
+    showStartMessage(`${data.nickname}님, 이 기기가 연결되었어요. '시작하기'를 눌러 주세요.`, 'ok');
+  } catch (_) {
+    showStartMessage('연결에 실패했어요. 잠시 후 다시 시도해 주세요.');
+  }
 }
 
 async function startChat() {
@@ -805,10 +909,12 @@ async function startChat() {
   // 이 호출이 await 뒤로 밀리면 제스처의 동기 구간을 벗어나 iOS가 다시 막는다.
   // 텍스트로만 대화해도 TTS는 비동기로 도착하므로 여기서 풀어야 한다.
   unlockAudio();
+  hideStartMessage();
   try {
     nickname = await openSession(nickname);
   } catch (e) {
-    alert('연결에 실패했어요. 잠시 후 다시 시도해 주세요.');
+    if (e.detail) showStartMessage(e.detail);
+    else alert('연결에 실패했어요. 잠시 후 다시 시도해 주세요.');
     return;
   }
   startScreen.style.display = 'none';
@@ -821,6 +927,45 @@ startBtn.addEventListener('click', startChat);
 nicknameInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) startChat();
 });
+
+// ── 처음으로 돌아가기 ──
+// 닉네임이 곧 신원이라 화면만 되돌리면 안 된다. 토큰을 지우지 않으면 새 이름을
+// 넣어도 서버는 앞사람의 세션으로 받는다.
+function resetSession() {
+  if (!confirm('지금 대화를 끝내고 처음 화면으로 돌아갈까요?')) return;
+
+  // onclose를 먼저 떼야 한다 — 그냥 닫으면 재연결 로직이 곧바로 다시 붙는다.
+  if (ws) {
+    ws.onclose = null;
+    try { ws.close(); } catch (_) {}
+    ws = null;
+  }
+  exitVoiceMode();
+  wsRetryDelay = 1000;
+  turnInProgress = false;
+  pendingQueue = [];
+  updatePendingIndicator();
+
+  sessionToken = '';
+  nickname = '';
+  localStorage.removeItem('onharu_session');
+  localStorage.removeItem('onharu_nickname');
+
+  // 앞사람 대화가 남아 있으면 안 된다. typingIndicator는 chatEl의 자식이라
+  // 통째로 비운 뒤 되돌려 놓는다.
+  chatEl.innerHTML = '';
+  chatEl.appendChild(typingIndicator);
+  hideTyping();
+
+  switchTab('chat');
+  nicknameInput.value = '';
+  hideStartMessage();
+  chatScreen.style.display = 'none';
+  startScreen.style.display = '';
+  nicknameInput.focus();
+}
+
+sessionResetBtn.addEventListener('click', resetSession);
 
 voiceModeBtn.addEventListener('click', enterVoiceMode);
 voiceCloseBtn.addEventListener('click', exitVoiceMode);
@@ -838,3 +983,12 @@ profileSaveBtn.addEventListener('click', saveProfile);
 adminLoginBtn.addEventListener('click', adminLogin);
 adminViewBtn.addEventListener('click', adminViewTable);
 adminCsvBtn.addEventListener('click', adminDownloadCsv);
+nicknameInput.addEventListener('input', hideStartMessage);
+linkMakeBtn.addEventListener('click', makeLink);
+linkCopyBtn.addEventListener('click', copyLink);
+linkShareBtn.addEventListener('click', shareLink);
+
+redeemLinkFromHash();
+// 이미 열려 있는 탭의 주소창에 링크를 붙여 넣으면 페이지를 다시 읽지 않고 #뒷부분만
+// 바뀐다. 그때도 같은 처리를 태운다.
+window.addEventListener('hashchange', redeemLinkFromHash);
