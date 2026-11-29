@@ -257,6 +257,14 @@ async def lifespan(app: FastAPI):
                 build_prototypes()
             except Exception:
                 pass
+            # GraphRAG 노드 임베딩 인덱스도 미리 만든다. 안 그러면 재기동 뒤 첫 건강
+            # 질문이 노드 1,388개를 임베딩하느라 10초 넘게 걸린다(실측 2026-11).
+            if settings.GRAPHRAG_ENABLED:
+                try:
+                    from app.knowledge_graph import get_graph_rag
+                    await asyncio.to_thread(get_graph_rag)
+                except Exception:
+                    pass
             logger.info("🔥 LLM/임베딩 워밍업 완료 — 첫 대화 콜드스타트 제거")
         except Exception as e:
             logger.warning(f"LLM 워밍업 태스크 오류(비필수): {e}")

@@ -110,6 +110,12 @@ class Settings(BaseSettings):
     # 관련 문서 0.32~0.44 / 무관 문서 0.45~0.55로 갈려 0.45로 둔다.
     # 무관 문서를 주느니 아무것도 안 주는 게 낫다(모델이 일반 지식으로 답함).
     RAG_MAX_DISTANCE: float = 0.45
+    # 음성 턴 참고자료 상한. 첫 음성 지연의 대부분은 LLM이 프롬프트를 읽는 시간
+    # (prefill)이고 프롬프트 길이에 비례한다(실측 2026-11, Mac Mini M4: 건강 질문
+    # 1,300~1,500토큰에 E2B 2초 안팎). 음성 답변은 3~4문장이라 문서 3개·그래프 3건은
+    # 과해서 줄인다. 텍스트 턴은 기존대로 문서 3개·그래프 3건을 쓴다.
+    VOICE_RAG_DOCS: int = 2
+    VOICE_GRAPH_PARTS: int = 1
     # 의도 분류 안전망: 키워드 분류가 GENERAL_CHAT(잡담)으로 떨어져도, KURE 검색이
     # 전문문서(healthcare_docs)를 이 거리 이내로 강하게 매칭하면 HEALTH_CONSULT로
     # 승격한다(거리는 낮을수록 유사). 실측상 건강질문 0.26~0.39 / 잡담 0.50~0.55로
@@ -212,6 +218,9 @@ class Settings(BaseSettings):
     # 음성 답변 길이 상한(자). 길수록 ① 합성 시간↑ ② base64 data URL이 커져
     # (>2MB) 자동재생 실패 위험. 문장 경계에서 자른다. .env로 재빌드 없이 조정 가능.
     TTS_MAX_CHARS: int = 240
+    # 음성 턴의 첫 조각은 문장이 끝나기 전 쉼표에서 먼저 끊어 TTS를 일찍 시작한다.
+    # 쉼표 앞이 이 글자 수 미만이면("네," 등) 끊지 않는다. 0이면 끈다.
+    VOICE_FIRST_CHUNK_MIN_CHARS: int = 10
 
     # Bareun 형태소 분석기 API 키
     BAREUN_API_KEY: Optional[str] = None

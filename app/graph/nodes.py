@@ -249,7 +249,10 @@ def retrieve_node(state: ConversationState) -> dict:
         try:
             from app.knowledge_graph import get_graph_rag
             graph_rag = get_graph_rag()
-            graph_context = graph_rag.search(query)
+            if state.get("is_voice", True):
+                graph_context = graph_rag.search(query, max_parts=settings.VOICE_GRAPH_PARTS)
+            else:
+                graph_context = graph_rag.search(query)
         except Exception as e:
             logger.debug(f"GraphRAG 검색 스킵: {e}")
 
@@ -337,7 +340,10 @@ def build_system_prompt(state: ConversationState) -> tuple[str, bool]:
     current_time = state.get("current_time", "")
     patient_info = _format_patient_info(state.get("patient_profile"))
     conversation_history = _format_history(state.get("conversation_history", []))
-    retrieved_context = _format_docs(state.get("retrieved_docs", []))
+    docs = state.get("retrieved_docs", [])
+    if state.get("is_voice", True):
+        docs = docs[:settings.VOICE_RAG_DOCS]
+    retrieved_context = _format_docs(docs)
     graph_context = state.get("graph_context", "")
 
     # 그래프 컨텍스트를 참고 정보에 추가

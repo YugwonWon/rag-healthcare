@@ -2,10 +2,12 @@
 GraphRAG 검색기 (Neo4j 기반)
 Neo4j 지식그래프 + 벡터 검색을 결합하여 구조화된 컨텍스트를 생성한다.
 
-키워드 추출 3단계 하이브리드:
+키워드 추출 2단계 하이브리드:
   1단계: 규칙 기반 — 그래프 노드명 직접매칭 + 구어→의학용어 regex (즉시, 0ms)
   2단계: 임베딩 유사도 — sentence-transformer로 노드 의미 매칭 (+30ms)
-  3단계: LLM Fallback — 1~2단계 결과 부족 시 Ollama에 의학 키워드 추출 요청 (+500ms~2s)
+
+LLM Fallback(3단계)은 뺐다. 운영 로그(2026-07~09) 검색 245건 중 57건에서 돌았지만
+키워드를 한 번도 찾지 못했고, 돌 때마다 응답 생성과 같은 GPU를 0.5~2초 점유했다.
 """
 
 import re
@@ -35,6 +37,10 @@ class GraphRAGRetriever:
         self._node_names: list[str] = []
         self._node_embeddings: Optional[np.ndarray] = None
         self._embedding = get_embedding_model()
+        # 키워드별 그래프 컨텍스트 캐시. 그래프는 build_neo4j_kg.py로 빌드한 뒤 바뀌지
+        # 않아 같은 키워드의 결과는 늘 같다. 키워드 하나에 Neo4j 왕복이 2~5번이라 턴마다
+        # 0.8~2초가 들던 것을 첫 조회 이후 0으로 만든다(실측 2026-11).
+        self._keyword_cache: dict[str, tuple[str, ...]] = {}
         self._build_node_index()
 
     def _build_node_index(self):
@@ -61,16 +67,17 @@ class GraphRAGRetriever:
         """노드 임베딩 인덱스를 재구축한다 (그래프 변경 후 호출)."""
         self._node_names = []
         self._node_embeddings = None
+        self._keyword_cache.clear()
         self._build_node_index()
 
     # ═══════════════════════════════════════════
     # 검색 메인 엔트리
     # ═══════════════════════════════════════════
 
-    def search(self, query: str) -> str:
+    def search(self, query: str, max_parts: int = 3) -> str:
         """
         쿼리에서 키워드를 추출하고 Neo4j 지식그래프를 탐색하여
-        구조화된 컨텍스트 문자열을 반환한다.
+        구조화된 컨텍스트 문자열을 반환한다(질환 정보 최대 max_parts건).
         """
         keywords = self._extract_keywords_hybrid(query)
 
@@ -78,36 +85,47 @@ class GraphRAGRetriever:
             return ""
 
         context_parts = []
-
         for keyword in keywords:
-            # 1. 증상→질환 경로 탐색
-            conditions = self.kg.get_symptom_conditions(keyword)
-            for cond in conditions:
-                info = self.kg.get_condition_info(cond)
-                if info:
-                    context_parts.append(self._format_condition_info(info))
-
-            # 2. 질환 직접 매칭
-            info = self.kg.get_condition_info(keyword)
-            if info and info.get("symptoms"):
-                context_parts.append(self._format_condition_info(info))
-
-            # 3. 관련 노드 탐색 (깊이 2)
-            if not conditions and not (info and info.get("symptoms")):
-                related = self.kg.find_related_nodes(keyword, depth=2)
-                if related:
-                    summary = self._format_related_nodes(keyword, related)
-                    if summary:
-                        context_parts.append(summary)
+            context_parts.extend(self._keyword_context(keyword))
 
         # 중복 제거
         unique_parts = list(dict.fromkeys(context_parts))
-        result = "\n".join(unique_parts[:3])  # 최대 3개 질환 정보
+        result = "\n".join(unique_parts[:max_parts])
 
         if result:
             logger.info(f"🧠 GraphRAG | keywords={keywords} | context_len={len(result)}")
 
         return result
+
+    def _keyword_context(self, keyword: str) -> tuple[str, ...]:
+        """키워드 하나의 그래프 컨텍스트 조각들(캐시). 질의 실패는 캐시하지 않는다."""
+        cached = self._keyword_cache.get(keyword)
+        if cached is not None:
+            return cached
+
+        parts = []
+        # 1. 증상→질환 경로 탐색
+        conditions = self.kg.get_symptom_conditions(keyword)
+        for cond in conditions:
+            info = self.kg.get_condition_info(cond)
+            if info:
+                parts.append(self._format_condition_info(info))
+
+        # 2. 질환 직접 매칭
+        info = self.kg.get_condition_info(keyword)
+        if info and info.get("symptoms"):
+            parts.append(self._format_condition_info(info))
+
+        # 3. 관련 노드 탐색 (깊이 2)
+        if not conditions and not (info and info.get("symptoms")):
+            related = self.kg.find_related_nodes(keyword, depth=2)
+            if related:
+                summary = self._format_related_nodes(keyword, related)
+                if summary:
+                    parts.append(summary)
+
+        self._keyword_cache[keyword] = tuple(parts)
+        return self._keyword_cache[keyword]
 
     # ═══════════════════════════════════════════
     # 하이브리드 키워드 추출 (3단계)
@@ -115,10 +133,9 @@ class GraphRAGRetriever:
 
     def _extract_keywords_hybrid(self, query: str) -> list[str]:
         """
-        3단계 하이브리드 키워드 추출:
+        2단계 하이브리드 키워드 추출:
         1) 규칙 기반 (직접매칭 + regex)  — ~0ms
         2) 임베딩 유사도 매칭            — ~30ms
-        3) LLM Fallback                 — ~500ms~2s (필요시만)
         """
         keywords = []
 
@@ -131,13 +148,6 @@ class GraphRAGRetriever:
         for kw in embed_keywords:
             if kw not in keywords:
                 keywords.append(kw)
-
-        # ── Stage 3: LLM Fallback (1~2단계 결과가 부족할 때만) ──
-        if len(keywords) == 0:
-            llm_keywords = self._extract_by_llm(query)
-            for kw in llm_keywords:
-                if kw not in keywords:
-                    keywords.append(kw)
 
         if keywords:
             logger.info(
@@ -241,65 +251,6 @@ class GraphRAGRetriever:
 
         except Exception as e:
             logger.debug(f"임베딩 매칭 실패: {e}")
-            return []
-
-    # ── Stage 3: LLM Fallback ──
-
-    def _extract_by_llm(self, query: str) -> list[str]:
-        """
-        규칙+임베딩으로 키워드를 못 찾았을 때 LLM에게 의학 키워드 추출을 요청한다.
-        """
-        try:
-            import httpx
-
-            node_list = ", ".join(self._node_names[:50])
-
-            prompt = (
-                "당신은 의료 키워드 추출기입니다.\n"
-                "아래 사용자 메시지에서 건강/의료 관련 키워드를 추출하세요.\n"
-                "반드시 아래 후보 목록에 있는 단어만 선택하세요.\n"
-                "해당 없으면 '없음'이라고만 답하세요.\n\n"
-                f"[후보 목록]\n{node_list}\n\n"
-                f"[사용자 메시지]\n{query}\n\n"
-                "[추출된 키워드 (쉼표 구분)]"
-            )
-
-            response = httpx.post(
-                f"{settings.OLLAMA_BASE_URL}/api/generate",
-                json={
-                    "model": settings.OLLAMA_MODEL,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {
-                        "temperature": 0.0,
-                        "num_predict": 50,
-                    },
-                },
-                timeout=5.0,
-            )
-            response.raise_for_status()
-
-            result = response.json().get("response", "").strip()
-
-            if "없음" in result or not result:
-                return []
-
-            # <think>...</think> 블록 제거
-            result = re.sub(r"<think>.*?</think>", "", result, flags=re.DOTALL)
-            result = re.sub(r"</?think>", "", result).strip()
-
-            # 쉼표로 분리 후 실제 그래프 노드인지 검증
-            candidates = [kw.strip() for kw in result.split(",")]
-            node_name_set = set(self._node_names)
-            valid_keywords = [kw for kw in candidates if kw in node_name_set]
-
-            if valid_keywords:
-                logger.info(f"🤖 LLM 키워드 추출: '{query}' → {valid_keywords}")
-
-            return valid_keywords[:3]
-
-        except Exception as e:
-            logger.debug(f"LLM 키워드 추출 스킵: {e}")
             return []
 
     # ═══════════════════════════════════════════

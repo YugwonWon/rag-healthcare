@@ -36,11 +36,21 @@ _FALLBACK_INTENTS = (Intent.BLOCKED, Intent.EMERGENCY, Intent.END_CONVERSATION)
 _SENTENCE_BOUNDARY = re.compile(r"(?<!\d)([.!?…])(?=\s|$)")
 # 문장부호가 한참 안 나오는 경우 다음 공백에서 강제로 잘라 첫 음성 지연을 제한한다.
 _FORCE_FLUSH_CHARS = 80
+# 첫 조각용 절 경계: 쉼표 + 공백. "1,000"처럼 공백이 없는 쉼표는 끊지 않는다.
+_CLAUSE_BOUNDARY = re.compile(r"[,，](?=\s)")
 
 
-async def _sentence_stream(token_iter: AsyncIterator[str]) -> AsyncIterator[str]:
-    """토큰 델타 스트림을 받아 완성된 문장 단위로 yield한다."""
+async def _sentence_stream(
+    token_iter: AsyncIterator[str], first_clause_min_chars: int = 0
+) -> AsyncIterator[str]:
+    """토큰 델타 스트림을 받아 완성된 문장 단위로 yield한다.
+
+    first_clause_min_chars > 0이면 첫 조각만 문장 끝을 기다리지 않고 쉼표에서
+    먼저 끊는다(그 앞이 이 글자 수 이상일 때). 첫 문장이 30~60자로 길어 TTS가
+    문장 끝까지 기다리는 동안 첫 음성이 늦어지던 것을 줄인다(음성 턴 전용).
+    """
     buffer = ""
+    first_pending = first_clause_min_chars > 0
     async for delta in token_iter:
         buffer += delta
         while True:
@@ -49,8 +59,17 @@ async def _sentence_stream(token_iter: AsyncIterator[str]) -> AsyncIterator[str]
                 cut = m.end()
                 sentence, buffer = buffer[:cut].strip(), buffer[cut:]
                 if sentence:
+                    first_pending = False
                     yield sentence
                 continue
+            if first_pending:
+                c = _CLAUSE_BOUNDARY.search(buffer, max(first_clause_min_chars - 1, 0))
+                if c:
+                    clause, buffer = buffer[:c.end()].strip(), buffer[c.end():]
+                    if clause:
+                        first_pending = False
+                        yield clause
+                    continue
             if len(buffer) >= _FORCE_FLUSH_CHARS:
                 sp = buffer.rfind(" ")
                 if sp >= _FORCE_FLUSH_CHARS // 2:
@@ -84,7 +103,10 @@ async def stream_voice_turn(
 
     state: ConversationState = {"nickname": nickname, "message": message, "is_voice": is_voice}
     state.update(await preprocess_node(state))
-    state.update(classify_intent_node(state))
+    # 의도 분류·검색은 동기 함수(임베딩·DB·Neo4j)라 그대로 부르면 그동안 이벤트 루프가
+    # 멈춰 다른 접속자의 스트리밍과 WS ping까지 같이 멈춘다. TTS처럼 스레드로 돌린다
+    # (LangGraph 경로의 ainvoke도 동기 노드를 스레드로 돌린다).
+    state.update(await asyncio.to_thread(classify_intent_node, state))
 
     intent = state.get("intent", Intent.GENERAL_CHAT)
 
@@ -104,7 +126,7 @@ async def stream_voice_turn(
         return
 
     if intent != Intent.GENERAL_CHAT:
-        state.update(retrieve_node(state))
+        state.update(await asyncio.to_thread(retrieve_node, state))
 
     system_prompt, medical_referral_given = build_system_prompt(state)
     state["system_prompt"] = system_prompt
@@ -123,7 +145,8 @@ async def stream_voice_turn(
     full_response_parts: list[str] = []
     if hasattr(llm, "chat_stream"):
         token_iter = llm.chat_stream(messages, max_tokens=max_tokens)
-        async for sentence in _sentence_stream(token_iter):
+        first_clause = settings.VOICE_FIRST_CHUNK_MIN_CHARS if is_voice else 0
+        async for sentence in _sentence_stream(token_iter, first_clause):
             sentence = OllamaClient._postprocess_exaone(sentence)
             if not sentence:
                 continue
