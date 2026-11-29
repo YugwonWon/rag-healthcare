@@ -17,5 +17,5 @@ set +a
 export EMBEDDING_DEVICE=mps
 
 exec .venv/bin/uvicorn app.main:app \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port "${API_PORT:-8000}"

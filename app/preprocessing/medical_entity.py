@@ -20,8 +20,8 @@ from app.logger import get_logger
 logger = get_logger(__name__)
 
 # ── bareunpy 설정 ──
-BAREUN_HOST = "api.bareun.ai"
-BAREUN_PORT = 443
+BAREUN_HOST = settings.BAREUN_HOST
+BAREUN_PORT = 443 if BAREUN_HOST == "api.bareun.ai" else 5656
 
 
 def _get_bareun_api_key() -> str:

@@ -224,6 +224,9 @@ class Settings(BaseSettings):
 
     # Bareun 형태소 분석기 API 키
     BAREUN_API_KEY: Optional[str] = None
+    # 분석 서버. 클라우드(api.bareun.ai)는 발화가 외부로 나가므로, 로컬에 설치했으면
+    # BAREUN_HOST=localhost로 바꾼다(포트: 클라우드 443, 그 외 5656).
+    BAREUN_HOST: str = "api.bareun.ai"
 
     # 허용할 프론트엔드 도메인 목록 (쉼표 구분). 기본값을 두지 않는다 —
     # 저장소가 공개라 실제 운영 주소를 코드에 적으면 그대로 공개된다.

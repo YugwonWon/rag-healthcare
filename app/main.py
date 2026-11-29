@@ -6,6 +6,7 @@ FastAPI 메인 서버
 import asyncio
 import csv
 import io
+import secrets
 import time
 from datetime import datetime
 from pathlib import Path as _Path
@@ -315,6 +316,15 @@ _GATE_EXEMPT_PREFIXES = ("/doctor", "/ws", "/session", "/admin")
 _GATE_EXEMPT_PATHS = frozenset({"/profile/me"})
 
 
+def _secret_matches(given: Optional[str], expected: str) -> bool:
+    """비밀값을 일정한 시간으로 비교한다. 일반 != 는 처음 틀린 글자에서 멈추므로
+    응답 시간 차이로 값을 한 글자씩 알아낼 여지가 생긴다. 기대값이 비어 있으면
+    무조건 거부해 설정 누락이 곧 개방으로 이어지지 않게 한다."""
+    if not given or not expected:
+        return False
+    return secrets.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+
+
 @app.middleware("http")
 async def client_api_key_gate(request: Request, call_next):
     if settings.CLIENT_API_KEY:
@@ -323,7 +333,7 @@ async def client_api_key_gate(request: Request, call_next):
                 and path not in _GATE_EXEMPT_PATHS
                 and not path.startswith(_GATE_EXEMPT_PREFIXES)):
             key = request.headers.get("X-API-Key", "")
-            if key != settings.CLIENT_API_KEY:
+            if not _secret_matches(key, settings.CLIENT_API_KEY):
                 from fastapi.responses import JSONResponse
                 return JSONResponse(status_code=401, content={"detail": "Invalid API key"})
     return await call_next(request)
@@ -333,7 +343,7 @@ async def client_api_key_gate(request: Request, call_next):
 _api_key_header = APIKeyHeader(name="X-Admin-Key", auto_error=False)
 
 async def require_admin_key(key: str = Security(_api_key_header)):
-    if not settings.ADMIN_API_KEY or key != settings.ADMIN_API_KEY:
+    if not _secret_matches(key, settings.ADMIN_API_KEY):
         raise HTTPException(status_code=403, detail="관리자 키가 필요합니다.")
 
 
@@ -341,7 +351,7 @@ async def require_admin_key(key: str = Security(_api_key_header)):
 _admin_pw_header = APIKeyHeader(name="X-Admin-Password", auto_error=False)
 
 async def require_admin_password(pw: str = Security(_admin_pw_header)):
-    if not settings.ADMIN_PASSWORD or pw != settings.ADMIN_PASSWORD:
+    if not _secret_matches(pw, settings.ADMIN_PASSWORD):
         raise HTTPException(status_code=401, detail="관리자 비밀번호가 올바르지 않습니다.")
     return True
 
@@ -417,15 +427,16 @@ async def health_check():
     """
     헬스 체크 엔드포인트
     """
-    stats = {"documents": 0, "conversations": 0, "patient_profiles": 0}
+    # 공개 경로라 누구나 부른다. 환자 수·대화 수는 실제 대상이 있다는 신호가 되므로
+    # 여기서 내보내지 않는다(필요하면 키가 걸린 /stats에서 본다). 문서 수는 지식
+    # 베이스 크기일 뿐이고 Render 프론트가 상태 표시에 쓴다.
+    stats = {"documents": 0}
     
     try:
         store = get_store()
         pg_stats = await store.get_stats()
         if pg_stats.get("postgres_enabled") and "error" not in pg_stats:
             stats["documents"] = pg_stats.get("documents", 0)
-            stats["conversations"] = pg_stats.get("conversations", 0)
-            stats["patient_profiles"] = pg_stats.get("profiles", 0)
             stats["store"] = "pgvector"
             _report_health("데이터베이스", True)
         else:

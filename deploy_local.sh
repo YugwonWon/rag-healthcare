@@ -192,7 +192,7 @@ start_all() {
 
     # 서버 시작 (백그라운드)
     nohup uvicorn app.main:app \
-        --host 0.0.0.0 \
+        --host 127.0.0.1 \
         --port "$API_PORT" \
         > "$LOG_DIR/fastapi.log" 2>&1 &
     echo $! > "$PID_DIR/fastapi.pid"
