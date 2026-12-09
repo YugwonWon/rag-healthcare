@@ -7,12 +7,16 @@ HTTP로 POST /transcribe 호출한다. 메인 앱 패키지(app.*)를 import하�
 입력 오디오는 WAV로 가정하고 stdlib(wave/audioop)로 16kHz mono float32 변환 → ffmpeg 불필요.
 실행: scripts/run_stt_sidecar.sh  (또는 .venv-stt/bin/python scripts/stt_sidecar_server.py)
 환경변수: STT_PORT(8182), STT_MLX_REPO, STT_LANGUAGE(ko)
+
+STT_MLX_REPO가 Cohere Transcribe 저장소면 Whisper 대신 mlx-audio로 그 모델을 돌린다
+(.venv-stt-cohere, 어느 venv로 띄울지는 run_stt_sidecar.sh가 고른다).
 """
 
 import audioop
 import io
 import os
 import re
+import threading
 import wave
 from typing import Optional
 
@@ -26,9 +30,14 @@ PORT = int(os.getenv("STT_PORT", "8182"))
 # 긴 발화 안정화: 한 번에 처리할 오디오 최대 길이(초). 어르신이 쉼 없이 길게
 # 말씀하시면 Whisper 환각·지연이 급증하므로 앞부분만 받아 처리한다.
 MAX_AUDIO_SEC = float(os.getenv("STT_MAX_AUDIO_SEC", "30"))
+# 2026-12 FLEURS 한국어 벤치에서 Cohere Transcribe 2.0 nano는 Whisper turbo와 정확도가 비슷하면서
+# 3초 발화 지연 841→48ms, 메모리 2.4→0.7GB였고, 무음·잡음에 '감사합니다.' 같은 헛출력을 내지 않았다.
+COHERE = "cohere" in MODEL_REPO.lower()
 
 app = FastAPI(title="STT sidecar (mlx-whisper)")
 _loaded = False
+_cohere_model = None
+_cohere_lock = threading.Lock()  # 같은 MLX 모델을 여러 요청 스레드가 동시에 돌리지 않게 한다
 
 
 def _collapse_repeats(text: str) -> str:
@@ -79,13 +88,32 @@ def _decode_wav_to_f32_16k(data: bytes) -> "np.ndarray":
     return arr
 
 
+def _cohere_transcribe(arr: "np.ndarray", language: str) -> str:
+    """Cohere Transcribe(mlx-audio)로 전사한다. 모델은 첫 호출에 한 번 올린다."""
+    global _cohere_model
+    with _cohere_lock:
+        if _cohere_model is None:
+            import mlx.core as mx
+            from mlx_audio.stt import load
+            # 입력 길이가 제각각이면 MLX 버퍼 캐시가 수 GB까지 불어난다
+            # (벤치: 최대 6.9GB → 상한 256MB에서 1.0GB, 지연·정확도는 그대로).
+            mx.set_cache_limit(256 * 2**20)
+            _cohere_model = load(MODEL_REPO)
+        # clean: '어', '음' 같은 군말과 되풀이를 뺀다(Whisper 출력에 가깝고 LLM 입력에 알맞다).
+        result = _cohere_model.generate(arr, language=language, transcript_mode="clean", sample_rate=16000)
+        return result.text or ""
+
+
 def _warm():
     global _loaded
-    import mlx_whisper
     print(f"[stt-sidecar] 모델 로딩: {MODEL_REPO}", flush=True)
-    mlx_whisper.transcribe(
-        np.zeros(16000, dtype=np.float32), path_or_hf_repo=MODEL_REPO, language=LANGUAGE
-    )
+    if COHERE:
+        _cohere_transcribe(np.zeros(16000, dtype=np.float32), LANGUAGE)
+    else:
+        import mlx_whisper
+        mlx_whisper.transcribe(
+            np.zeros(16000, dtype=np.float32), path_or_hf_repo=MODEL_REPO, language=LANGUAGE
+        )
     _loaded = True
     print("[stt-sidecar] 모델 준비 완료", flush=True)
 
@@ -105,9 +133,11 @@ def health():
 
 @app.post("/transcribe")
 def transcribe(audio: UploadFile = File(...), language: Optional[str] = Form(None)):
-    import mlx_whisper
     data = audio.file.read()
     arr = _decode_wav_to_f32_16k(data)
+    if COHERE:
+        return {"text": _collapse_repeats(_cohere_transcribe(arr, language or LANGUAGE).strip())}
+    import mlx_whisper
     # 환각(반복) 억제 디코딩 옵션:
     #  - condition_on_previous_text=False: 직전 생성 텍스트를 다음 윈도우 컨텍스트로
     #    되먹이지 않음 → "처음엔 처음엔 ..." 식 반복 루프의 핵심 원인 차단.

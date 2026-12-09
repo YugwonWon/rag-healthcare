@@ -47,7 +47,7 @@ def _get_faster_whisper():
 
 
 def _transcribe_sidecar(audio_path: str, language: str) -> str:
-    """호스트 STT 사이드카(mlx-whisper, Metal GPU)에 오디오를 보내 전사한다."""
+    """호스트 STT 사이드카(MLX, Metal GPU)에 오디오를 보내 전사한다. 모델은 사이드카가 고른다."""
     import httpx
     url = settings.STT_SIDECAR_URL
     try:

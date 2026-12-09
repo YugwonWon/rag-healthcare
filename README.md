@@ -30,7 +30,7 @@
 | **LLM** | Gemma 4 E2B·E4B, LoRA 파인튜닝 후 Q4_K_M 양자화 (Ollama) |
 | **임베딩** | nlpai-lab/KURE-v1 (1024차원) |
 | **검색** | PostgreSQL + pgvector, Neo4j 지식그래프 |
-| **음성** | Whisper large-v3-turbo (MLX) / MeloTTS |
+| **음성** | Cohere Transcribe 2.0 nano (MLX) / MeloTTS |
 | **형태소 분석** | Bareun |
 | **프론트엔드** | 웹 (`web/`), Gradio (`spaces/`, `render/`) |
 | **배포** | Mac mini M4 네이티브 실행 (launchd) |

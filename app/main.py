@@ -546,7 +546,7 @@ async def speech_to_text(
     audio: UploadFile = File(...),
     language: Optional[str] = Form(None),
 ):
-    """음성 → 텍스트(전사). 온디바이스 Whisper."""
+    """음성 → 텍스트(전사). 온디바이스 STT."""
     if not settings.VOICE_ENABLED:
         raise HTTPException(status_code=503, detail="음성 기능이 비활성화되어 있습니다.")
     import os as _os

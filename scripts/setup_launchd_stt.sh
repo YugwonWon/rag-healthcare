@@ -1,12 +1,13 @@
 #!/bin/bash
 # =====================================================
-# STT 사이드카 launchd 자동 시작 등록 (Mac, 호스트 mlx-whisper GPU)
-# 로그인 시 .venv-stt 사이드카(8182)를 자동 기동, 죽으면 재시작(KeepAlive).
+# STT 사이드카 launchd 자동 시작 등록 (Mac, 호스트 MLX GPU)
+# 로그인 시 STT 사이드카(8182)를 자동 기동, 죽으면 재시작(KeepAlive).
+# 모델과 venv는 run_stt_sidecar.sh가 .env.local의 STT_MLX_REPO로 고른다.
 # =====================================================
 # 사용법:
 #   ./scripts/setup_launchd_stt.sh          # 등록 + 즉시 시작
 #   ./scripts/setup_launchd_stt.sh remove   # 제거
-# 전제: ./scripts/setup_stt_sidecar.sh 로 .venv-stt 구성 완료.
+# 전제: ./scripts/setup_stt_sidecar.sh 로 venv 구성 완료(Cohere nano는 ./scripts/setup_stt_sidecar.sh cohere).
 # =====================================================
 
 set -e
@@ -27,8 +28,8 @@ remove_service() {
 
 install_service() {
     echo -e "${GREEN}🔧 STT 사이드카 launchd 등록${NC}"
-    if [ ! -x "$PROJECT_DIR/.venv-stt/bin/python" ]; then
-        echo -e "${YELLOW}⚠️  .venv-stt 가 없습니다. 먼저 ./scripts/setup_stt_sidecar.sh 를 실행하세요.${NC}"
+    if [ ! -x "$PROJECT_DIR/.venv-stt/bin/python" ] && [ ! -x "$PROJECT_DIR/.venv-stt-cohere/bin/python" ]; then
+        echo -e "${YELLOW}⚠️  STT venv가 없습니다. 먼저 ./scripts/setup_stt_sidecar.sh 를 실행하세요(Cohere nano는 끝에 cohere를 붙인다).${NC}"
         exit 1
     fi
     launchctl unload "$PLIST_PATH" 2>/dev/null || true
